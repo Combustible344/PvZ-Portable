@@ -47,7 +47,7 @@ recreates the VM and reloads every script. The switch is persisted in
 
 Indices are zero-based, matching the game's slot and grid indices.
 
-- `pvz.api_version`: host API version (`2`). Scripts should check this before
+- `pvz.api_version`: host API version (`3`). Scripts should check this before
   relying on newer fields.
 - `pvz.app()`: `phase` (`chooser`, `dialog`, `playing`, `ended`, or `other`),
   `game_scene`, `game_mode`, `board_available`, `choosing_seeds`,
@@ -117,6 +117,40 @@ Indices are zero-based, matching the game's slot and grid indices.
   (`id`, `label`).
 - `pvz.press_dialog_button(index, button_id?)`: safely presses only a visible
   Yes/No button on the indexed dialog. Omitting `button_id` presses Yes.
+
+### Lua HTTP API (API v3)
+
+`pvz.http_start(method, url, body?, headers?)` starts one asynchronous HTTP(S)
+request and returns `true`, or `false, error`. Methods: GET, POST, PUT, PATCH,
+DELETE, HEAD. `body` is optional (default empty). `headers` is an optional
+table mapping header names to string values, e.g. Authorization or Accept.
+Host, Content-Length, Transfer-Encoding and Connection are managed by the
+client and rejected from the table. If a nonempty body has no Content-Type,
+the host adds `application/json`.
+
+```lua
+local ok, err = pvz.http_start("GET", "https://example.com/data.json")
+-- Later in on_tick:
+local r = pvz.http_poll()
+if r then
+    -- r = { ok, status, body, error, content_type }
+end
+pvz.http_busy()
+
+pvz.http_start("POST", "https://example.com/hook", '{"x":1}',
+    { ["Authorization"] = "Bearer TOKEN" })
+```
+
+`pvz.http_busy()` returns whether the single Lua HTTP slot is in flight.
+`pvz.http_poll()` returns nil until a result is ready, then exactly one table
+with `ok` (2xx), `status`, `body`, `error`, `content_type`; the result is
+removed after polling. Non-2xx responses still return their status and body
+with `ok=false`; `error` is reserved for transport failures. The request runs
+on a worker thread with a 20 s total timeout and uses the same libcurl +
+mbedTLS + bundled Mozilla CA bundle as the LLM client. Only http:// and
+https:// URLs are accepted; redirects stop after 5 hops. Request body limit
+is 1 MiB and response body limit is 4 MiB. The Lua HTTP slot is independent
+from the LLM request slot, so both may be in flight at once.
 
 `use_seed` goes through `SeedPacket::MouseDown` and
 `Board::MouseDownWithPlant`: it respects sun, cooldowns, terrain, Lily Pad /

@@ -1029,6 +1029,113 @@ namespace
 		return 1;
 	}
 
+	int LuaHttpStart(lua_State* theLua)
+	{
+		size_t aLength = 0;
+		const char* aMethod = luaL_checklstring(theLua, 1, &aLength);
+		std::string theMethod(aMethod, aLength);
+		const char* aUrl = luaL_checklstring(theLua, 2, &aLength);
+		std::string theUrl(aUrl, aLength);
+		std::string theBody;
+		if (!lua_isnoneornil(theLua, 3))
+		{
+			if (lua_type(theLua, 3) != LUA_TSTRING)
+				return PushResult(theLua, "HTTP body must be a string");
+			const char* aBody = lua_tolstring(theLua, 3, &aLength);
+			theBody.assign(aBody, aLength);
+		}
+
+		std::vector<std::string> theHeaders;
+		if (!lua_isnoneornil(theLua, 4))
+		{
+			if (!lua_istable(theLua, 4))
+				return PushResult(theLua, "HTTP headers must be a table");
+			lua_pushnil(theLua);
+			while (lua_next(theLua, 4) != 0)
+			{
+				if (lua_type(theLua, -2) != LUA_TSTRING || lua_type(theLua, -1) != LUA_TSTRING)
+				{
+					lua_pop(theLua, 2);
+					return PushResult(theLua, "HTTP headers must map strings to strings");
+				}
+				size_t aNameLength = 0;
+				size_t aValueLength = 0;
+				const char* aNameText = lua_tolstring(theLua, -2, &aNameLength);
+				const char* aValueText = lua_tolstring(theLua, -1, &aValueLength);
+				std::string aName(aNameText, aNameLength);
+				std::string aValue(aValueText, aValueLength);
+				if (aName.empty() || aName.size() > 128 || aValue.size() > 4096)
+				{
+					lua_pop(theLua, 2);
+					return PushResult(theLua, "invalid HTTP header size");
+				}
+				for (char aChar : aName)
+				{
+					if (!std::isalnum(static_cast<unsigned char>(aChar)) && aChar != '-' && aChar != '_')
+					{
+						lua_pop(theLua, 2);
+						return PushResult(theLua, "invalid HTTP header name");
+					}
+				}
+				if (aValue.find('\r') != std::string::npos || aValue.find('\n') != std::string::npos)
+				{
+					lua_pop(theLua, 2);
+					return PushResult(theLua, "invalid HTTP header value");
+				}
+				std::string aLower = aName;
+				std::transform(aLower.begin(), aLower.end(), aLower.begin(),
+					[](unsigned char aChar) { return static_cast<char>(std::tolower(aChar)); });
+				if (aLower == "host" || aLower == "content-length" || aLower == "transfer-encoding"
+					|| aLower == "connection")
+				{
+					lua_pop(theLua, 2);
+					return PushResult(theLua, "HTTP header is managed by the client");
+				}
+				theHeaders.push_back(aName + ": " + aValue);
+				if (theHeaders.size() > 32)
+				{
+					lua_pop(theLua, 2);
+					return PushResult(theLua, "too many HTTP headers");
+				}
+				lua_pop(theLua, 1);
+			}
+		}
+		std::string anError;
+		if (!PvzpLuaHttp::Start(theMethod, theUrl, theBody, theHeaders, anError))
+			return PushResult(theLua, anError.c_str());
+		return PushResult(theLua, nullptr);
+	}
+
+	int LuaHttpBusy(lua_State* theLua)
+	{
+		lua_pushboolean(theLua, PvzpLuaHttp::Busy() ? 1 : 0);
+		return 1;
+	}
+
+	int LuaHttpPoll(lua_State* theLua)
+	{
+		bool anOk = false;
+		int aStatus = 0;
+		std::string aBody;
+		std::string anError;
+		std::string aContentType;
+		if (!PvzpLuaHttp::TakeResult(anOk, aStatus, aBody, anError, aContentType))
+		{
+			lua_pushnil(theLua);
+			return 1;
+		}
+		lua_createtable(theLua, 0, 5);
+		SetTableBool(theLua, "ok", anOk);
+		SetTableInteger(theLua, "status", aStatus);
+		lua_pushlstring(theLua, aBody.data(), aBody.size());
+		lua_setfield(theLua, -2, "body");
+		lua_pushlstring(theLua, anError.data(), anError.size());
+		lua_setfield(theLua, -2, "error");
+		lua_pushlstring(theLua, aContentType.data(), aContentType.size());
+		lua_setfield(theLua, -2, "content_type");
+		return 1;
+	}
+
 	int LuaRequestReload(lua_State* theLua)
 	{
 		if (gCallingScript != nullptr)
@@ -1069,7 +1176,7 @@ namespace
 		lua_pop(theLua, 1);
 
 		lua_newtable(theLua);
-		lua_pushinteger(theLua, 2);
+		lua_pushinteger(theLua, 3);
 		lua_setfield(theLua, -2, "api_version");
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");
@@ -1104,6 +1211,9 @@ namespace
 			{ "llm_start", &LuaLlmStart },
 			{ "llm_busy", &LuaLlmBusy },
 			{ "llm_poll", &LuaLlmPoll },
+			{ "http_start", &LuaHttpStart },
+			{ "http_busy", &LuaHttpBusy },
+			{ "http_poll", &LuaHttpPoll },
 			{ "reload", &LuaRequestReload },
 			{ "log", &LuaLog },
 		};
@@ -1729,6 +1839,7 @@ namespace PvzpLuaScriptHost
 	{
 		gShuttingDown = true;
 		PvzpLlmHttp::Shutdown();
+		PvzpLuaHttp::Shutdown();
 		for (ScriptInstance& aScript : gScripts)
 			CloseScriptState(aScript);
 		gScripts.clear();
@@ -1754,6 +1865,7 @@ namespace PvzpLuaScriptHost
 		if (!theEnabled)
 		{
 			PvzpLlmHttp::Shutdown();
+			PvzpLuaHttp::Shutdown();
 			for (ScriptInstance& aScript : gScripts)
 				CloseScriptState(aScript);
 			gScripts.clear();
