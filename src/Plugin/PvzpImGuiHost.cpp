@@ -5,6 +5,7 @@
 #include "SexyAppFramework/graphics/MemoryImage.h"
 #include "SexyAppFramework/graphics/TriVertex.h"
 #include "SexyAppFramework/widget/WidgetManager.h"
+#include "platform/Platform.h"
 
 #include "imgui.h"
 
@@ -358,5 +359,71 @@ namespace PvzpImGuiHost
 	{
 		if (gInitialized)
 			ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+	}
+
+	bool IsCapturingText()
+	{
+		return gInitialized && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput;
+	}
+
+	ImGuiKey ToImGuiKey(int theKey)
+	{
+		if (theKey >= 'A' && theKey <= 'Z')
+			return static_cast<ImGuiKey>(ImGuiKey_A + (theKey - 'A'));
+		if (theKey >= '0' && theKey <= '9')
+			return static_cast<ImGuiKey>(ImGuiKey_0 + (theKey - '0'));
+		switch (theKey)
+		{
+		case 0x08: return ImGuiKey_Backspace;
+		case 0x09: return ImGuiKey_Tab;
+		case 0x0D: return ImGuiKey_Enter;
+		case 0x1B: return ImGuiKey_Escape;
+		case 0x20: return ImGuiKey_Space;
+		case 0x23: return ImGuiKey_End;
+		case 0x24: return ImGuiKey_Home;
+		case 0x25: return ImGuiKey_LeftArrow;
+		case 0x26: return ImGuiKey_UpArrow;
+		case 0x27: return ImGuiKey_RightArrow;
+		case 0x28: return ImGuiKey_DownArrow;
+		case 0x2E: return ImGuiKey_Delete;
+		default: return ImGuiKey_None;
+		}
+	}
+
+	bool OnKeyDown(int theKey, unsigned int theModifiers)
+	{
+		if (!gInitialized)
+			return false;
+		ImGuiIO& io = ImGui::GetIO();
+		if (!io.WantTextInput)
+			return false;
+		io.AddKeyEvent(ImGuiMod_Ctrl, (theModifiers & Sexy::PLATFORM_KEYMOD_CTRL) != 0);
+		const ImGuiKey aKey = ToImGuiKey(theKey);
+		if (aKey != ImGuiKey_None)
+			io.AddKeyEvent(aKey, true);
+		return true;
+	}
+
+	bool OnKeyUp(int theKey, unsigned int theModifiers)
+	{
+		if (!gInitialized)
+			return false;
+		ImGuiIO& io = ImGui::GetIO();
+		if (!io.WantTextInput)
+			return false;
+		io.AddKeyEvent(ImGuiMod_Ctrl, (theModifiers & Sexy::PLATFORM_KEYMOD_CTRL) != 0);
+		const ImGuiKey aKey = ToImGuiKey(theKey);
+		if (aKey != ImGuiKey_None)
+			io.AddKeyEvent(aKey, false);
+		return true;
+	}
+
+	bool OnTextInput(std::string_view theText)
+	{
+		if (!gInitialized || !ImGui::GetIO().WantTextInput)
+			return false;
+		const std::string aText(theText);
+		ImGui::GetIO().AddInputCharactersUTF8(aText.c_str());
+		return true;
 	}
 }
