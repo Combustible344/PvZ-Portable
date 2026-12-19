@@ -321,7 +321,7 @@ local function build_request_body()
     return '{"model":' .. json_quote(state.model)
         .. ',"messages":[{"role":"system","content":' .. json_quote(SYSTEM_PROMPT)
         .. '},{"role":"user","content":' .. json_quote(USER_PROMPT)
-        .. '}],"stream":false,"temperature":0.9,"max_tokens":500}'
+        .. '}],"stream":false,"temperature":0.9}'
 end
 
 local function take_quote()
