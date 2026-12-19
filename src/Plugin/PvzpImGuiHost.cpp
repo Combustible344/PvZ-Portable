@@ -256,6 +256,10 @@ namespace PvzpImGuiHost
 		IMGUI_CHECKVERSION();
 		ImGui::CreateContext();
 		ImGuiIO& io = ImGui::GetIO();
+		// The OS can queue several mouse-move messages between two game frames.
+		// Process the latest mouse state in the current frame instead of
+		// trickling stale drag positions into later frames.
+		io.ConfigInputTrickleEventQueue = false;
 		io.IniFilename = nullptr;
 		io.LogFilename = nullptr;
 		io.BackendPlatformName = "PvZ-Portable";

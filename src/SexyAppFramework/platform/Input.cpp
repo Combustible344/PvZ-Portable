@@ -519,7 +519,11 @@ bool SexyAppBase::ProcessDeferredMessages()
 				mLastUserInputTick = mLastTimerTime;
 				PvzpImGuiHost::OnMouseWheel(static_cast<float>(event.delta));
 				if (PvzpImGuiHost::IsCapturingMouse())
+				{
+					// An ImGui-only mouse event still needs a frame to apply.
+					mHasPendingDraw = true;
 					break;
+				}
 				mWidgetManager->MouseWheel(event.delta);
 				break;
 
@@ -535,7 +539,11 @@ bool SexyAppBase::ProcessDeferredMessages()
 					static_cast<float>(x - mWidgetManager->mMouseDestRect.mX),
 					static_cast<float>(y - mWidgetManager->mMouseDestRect.mY));
 				if (PvzpImGuiHost::IsCapturingMouse())
+				{
+					// An ImGui-only mouse event still needs a frame to apply.
+					mHasPendingDraw = true;
 					break;
+				}
 
 				mLastUserInputTick = mLastTimerTime;
 				mWidgetManager->MouseMove(x, y);
@@ -557,7 +565,11 @@ bool SexyAppBase::ProcessDeferredMessages()
 				PvzpImGuiHost::OnMouseButton(
 					event.button == PlatformMouseButton::Left ? 0 : event.button == PlatformMouseButton::Right ? 1 : 2, true);
 				if (PvzpImGuiHost::IsCapturingMouse())
+				{
+					// An ImGui-only mouse event still needs a frame to apply.
+					mHasPendingDraw = true;
 					break;
+				}
 
 				mLastUserInputTick = mLastTimerTime;
 				mWidgetManager->MouseMove(x, y);
@@ -585,7 +597,11 @@ bool SexyAppBase::ProcessDeferredMessages()
 				PvzpImGuiHost::OnMouseButton(
 					event.button == PlatformMouseButton::Left ? 0 : event.button == PlatformMouseButton::Right ? 1 : 2, false);
 				if (PvzpImGuiHost::IsCapturingMouse())
+				{
+					// An ImGui-only mouse event still needs a frame to apply.
+					mHasPendingDraw = true;
 					break;
+				}
 
 				mLastUserInputTick = mLastTimerTime;
 				mWidgetManager->MouseMove(x, y);
