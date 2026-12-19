@@ -451,7 +451,7 @@ end
 
 function on_tick()
     local app = pvz.app()
-    if app == nil or app.game_scene ~= 3 then
+    if app == nil then
         state.board_info = nil
         return
     end
@@ -475,30 +475,9 @@ function on_tick()
         return
     end
 
-    -- The user may still be on the seed chooser/intro/Game Over screen. Only
-    -- act on a normal, unpaused SCENE_PLAYING board.
+    -- The LLM decision loop is not wired yet. Only sun collection is automatic;
+    -- never plant, pick seeds or start a level without a model decision.
     pvz.collect_drops()
-    local plants = pvz.plants()
-    local zombies = pvz.zombies()
-    local ctx = build_context(board, plants, zombies)
-    ctx.plants = plants
-
-    local board_key = tostring(board.board_handle)
-    if state.last_board ~= board_key then
-        state.last_board = board_key
-        state.warned = {}
-        log("board %s level=%d background=%d wave=%d/%d",
-            board_key, board.level, board.background, board.current_wave, board.num_waves)
-    end
-
-    if try_emergency(ctx) then return end
-    if try_economy(ctx) then return end
-    if try_shooters(ctx, 1) then return end
-    if try_walls(ctx) then return end
-    if try_shooters(ctx, 3) then return end
-    if try_upgrades(ctx) then return end
-    if try_shooters(ctx, 4) then return end
-    if try_pumpkins(ctx) then return end
 end
 
 function ui_layout()
