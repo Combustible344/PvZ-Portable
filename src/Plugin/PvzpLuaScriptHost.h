@@ -14,6 +14,10 @@ namespace PvzpLuaScriptHost
 	// ImGui windows). Enabling again recreates the VM and reloads the script.
 	bool IsVmEnabled();
 	void SetVmEnabled(bool theEnabled);
+
+	// Unloads the script state while keeping the Lua manager window available.
+	void UnloadAllScripts();
+	void ReloadAllScripts();
 }
 
 #endif
