@@ -30,6 +30,7 @@
 #include "platform/GamepadManager.h"
 #include "platform/GamepadFocus.h"
 #include "platform/Platform.h"
+#include "Plugin/PvzpImGuiHost.h"
 
 using namespace Sexy;
 
@@ -495,6 +496,9 @@ bool SexyAppBase::ProcessDeferredMessages()
 					int aX = event.x;
 					int aY = event.y;
 					mWidgetManager->RemapMouse(aX, aY);
+					PvzpImGuiHost::OnMouseMove(
+						static_cast<float>(aX - mWidgetManager->mMouseDestRect.mX),
+						static_cast<float>(aY - mWidgetManager->mMouseDestRect.mY));
 					mMouseIn = true;
 					mWidgetManager->MouseMove(aX, aY);
 					EnforceCursor();
@@ -502,6 +506,7 @@ bool SexyAppBase::ProcessDeferredMessages()
 				break;
 
 			case PlatformEventType::MouseLeave:
+				PvzpImGuiHost::OnMouseLeave();
 				if (mMouseIn)
 				{
 					mWidgetManager->MouseExit(mWidgetManager->mLastMouseX, mWidgetManager->mLastMouseY);
@@ -512,6 +517,9 @@ bool SexyAppBase::ProcessDeferredMessages()
 
 			case PlatformEventType::MouseWheel:
 				mLastUserInputTick = mLastTimerTime;
+				PvzpImGuiHost::OnMouseWheel(static_cast<float>(event.delta));
+				if (PvzpImGuiHost::IsCapturingMouse())
+					break;
 				mWidgetManager->MouseWheel(event.delta);
 				break;
 
@@ -523,6 +531,11 @@ bool SexyAppBase::ProcessDeferredMessages()
 				int x = event.x;
 				int y = event.y;
 				mWidgetManager->RemapMouse(x, y);
+				PvzpImGuiHost::OnMouseMove(
+					static_cast<float>(x - mWidgetManager->mMouseDestRect.mX),
+					static_cast<float>(y - mWidgetManager->mMouseDestRect.mY));
+				if (PvzpImGuiHost::IsCapturingMouse())
+					break;
 
 				mLastUserInputTick = mLastTimerTime;
 				mWidgetManager->MouseMove(x, y);
@@ -537,6 +550,14 @@ bool SexyAppBase::ProcessDeferredMessages()
 				int x = event.x;
 				int y = event.y;
 				mWidgetManager->RemapMouse(x, y);
+
+				PvzpImGuiHost::OnMouseMove(
+					static_cast<float>(x - mWidgetManager->mMouseDestRect.mX),
+					static_cast<float>(y - mWidgetManager->mMouseDestRect.mY));
+				PvzpImGuiHost::OnMouseButton(
+					event.button == PlatformMouseButton::Left ? 0 : event.button == PlatformMouseButton::Right ? 1 : 2, true);
+				if (PvzpImGuiHost::IsCapturingMouse())
+					break;
 
 				mLastUserInputTick = mLastTimerTime;
 				mWidgetManager->MouseMove(x, y);
@@ -557,6 +578,14 @@ bool SexyAppBase::ProcessDeferredMessages()
 				int x = event.x;
 				int y = event.y;
 				mWidgetManager->RemapMouse(x, y);
+
+				PvzpImGuiHost::OnMouseMove(
+					static_cast<float>(x - mWidgetManager->mMouseDestRect.mX),
+					static_cast<float>(y - mWidgetManager->mMouseDestRect.mY));
+				PvzpImGuiHost::OnMouseButton(
+					event.button == PlatformMouseButton::Left ? 0 : event.button == PlatformMouseButton::Right ? 1 : 2, false);
+				if (PvzpImGuiHost::IsCapturingMouse())
+					break;
 
 				mLastUserInputTick = mLastTimerTime;
 				mWidgetManager->MouseMove(x, y);

@@ -33,6 +33,7 @@
 - **Endian-Independent Design:** Supports both little-endian and big-endian systems, including cross-endian save compatibility (big-endian support is implemented by design, though untested on physical hardware).
 - **Modern C++20 Foundation:** Built with `std::thread`, `std::filesystem`, unified internal UTF-8 string handling, and full Unicode file path support across all operating systems.
 - **Low-Memory Mode:** Optional `LOW_MEMORY` build mode disables resource pre-caching for RAM-constrained console targets.
+- **Lua Scripts:** A built-in Lua 5.4 host loads `scripts/autoplay.lua` from the writable app-data folder, exposes game-state tables and legal planting actions, and reloads the script when it changes. An optional per-frame `on_imgui()` callback and Dear ImGui 1.92.7-docking binding support mouse/touch-driven panels. See [docs/LUA.md](docs/LUA.md).
 
 ### Save & Asset Compatibility
 - **Original Profile Compatibility:** Directly reads and writes original PC GOTY global profile files (`users.dat`, `user*.dat` covering adventure progress, coins, Zen Garden, achievements, etc.), while fixing the Year 2038 timestamp overflow bug in a backward-compatible manner.

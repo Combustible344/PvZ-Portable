@@ -57,10 +57,24 @@ file(GLOB SOURCES CONFIGURE_DEPENDS
 	src/SexyAppFramework/sound/*.cpp
 	src/SexyAppFramework/widget/*.cpp
 	src/PvzpLib/*.cpp
+	src/Plugin/*.cpp
 	src/Lawn/*.cpp
 	src/Lawn/Widget/*.cpp
 	src/Lawn/System/*.cpp
 )
+file(GLOB LUA_SOURCES CONFIGURE_DEPENDS
+	third_party/lua/src/*.c
+)
+list(REMOVE_ITEM LUA_SOURCES
+	${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua/src/lua.c
+	${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua/src/luac.c
+)
+list(APPEND SOURCES ${LUA_SOURCES})
+file(GLOB IMGUI_SOURCES CONFIGURE_DEPENDS
+	third_party/imgui/*.cpp
+	third_party/imgui_lua_bindings/*.cpp
+)
+list(APPEND SOURCES ${IMGUI_SOURCES})
 if(WIN32)
 	list(APPEND SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/win32/Win32Platform.cpp
 		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/win32/Win32Audio.cpp
@@ -189,6 +203,9 @@ target_include_directories(pvz-portable PRIVATE
 	${PROJECT_BINARY_DIR}
 	${PROJECT_SOURCE_DIR}/src
 	${PROJECT_SOURCE_DIR}/src/SexyAppFramework
+	${PROJECT_SOURCE_DIR}/third_party/lua/src
+	${PROJECT_SOURCE_DIR}/third_party/imgui
+	${PROJECT_SOURCE_DIR}/third_party/imgui_lua_bindings
 )
 if(ANDROID)
 	target_include_directories(pvz-portable PRIVATE ${CMAKE_ANDROID_NDK}/sources/android/native_app_glue)
@@ -205,6 +222,7 @@ if(PVZP_D3D11_ENABLED)
 	target_compile_definitions(pvz-portable PRIVATE PVZP_HAVE_D3D11=1)
 endif()
 target_compile_features(pvz-portable PRIVATE cxx_std_20)
+target_compile_features(pvz-portable PRIVATE c_std_99)
 set_target_properties(pvz-portable PROPERTIES CXX_EXTENSIONS OFF)
 
 if (LOW_MEMORY)
