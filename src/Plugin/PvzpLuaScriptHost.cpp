@@ -253,12 +253,24 @@ namespace
 			lua_pushnil(theLua);
 			return 1;
 		}
-		lua_createtable(theLua, 0, 8);
+		lua_createtable(theLua, 0, 10);
 		SetTableInteger(theLua, "game_scene", static_cast<lua_Integer>(aApp->mGameScene));
 		SetTableInteger(theLua, "game_mode", static_cast<lua_Integer>(aApp->mGameMode));
 		SetTableBool(theLua, "board_available", aApp->mBoard != nullptr);
-		SetTableBool(theLua, "choosing_seeds",
-			aApp->mSeedChooserScreen != nullptr && aApp->mSeedChooserScreen->mMouseVisible);
+		const bool aChoosingSeeds = aApp->mSeedChooserScreen != nullptr
+			&& aApp->mSeedChooserScreen->mMouseVisible;
+		const int aDialogCount = aApp->GetDialogCount();
+		SetTableBool(theLua, "choosing_seeds", aChoosingSeeds);
+		SetTableInteger(theLua, "dialog_count", aDialogCount);
+		const char* aPhase = "other";
+		if (aDialogCount > 0)
+			aPhase = "dialog";
+		else if (aChoosingSeeds)
+			aPhase = "chooser";
+		else if (aApp->mGameScene == GameScenes::SCENE_PLAYING && aApp->mBoard != nullptr)
+			aPhase = aApp->mBoard->mLevelComplete ? "ended" : "playing";
+		lua_pushstring(theLua, aPhase);
+		lua_setfield(theLua, -2, "phase");
 		SetTableInteger(theLua, "app_counter", static_cast<lua_Integer>(aApp->mAppCounter));
 		return 1;
 	}
@@ -755,6 +767,8 @@ namespace
 		lua_pop(theLua, 1);
 
 		lua_newtable(theLua);
+		lua_pushinteger(theLua, 1);
+		lua_setfield(theLua, -2, "api_version");
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");
 		lua_pushstring(theLua, NormalizeLuaPath(theScript.mFolder).c_str());

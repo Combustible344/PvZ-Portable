@@ -47,11 +47,18 @@ recreates the VM and reloads every script. The switch is persisted in
 
 Indices are zero-based, matching the game's slot and grid indices.
 
-- `pvz.app()`: `game_scene`, `game_mode`, `board_available`, `app_counter`
+- `pvz.api_version`: host API version (`1`). Scripts should check this before
+  relying on newer fields.
+- `pvz.app()`: `phase` (`chooser`, `dialog`, `playing`, `ended`, or `other`),
+  `game_scene`, `game_mode`, `board_available`, `choosing_seeds`,
+  `dialog_count`, `app_counter`. `phase` and `dialog_count` are computed by
+  the host; Lua scripts should not re-derive the phase from scene constants.
 - `pvz.board()`: snapshot (`level`, `background`, `sun`, `current_wave`,
   `num_waves`, `total_spawned_waves`, `survival_stage`, `main_counter`,
   `update_counter`, `paused`, `level_complete`, counts)
 - `pvz.player()`: profile snapshot
+- `pvz.terrain()`: terrain type per row (`void`, `grass`, `dirt`, `pool`,
+  `high`)
 - `pvz.list_scripts()`: discovered script folders with `name`, `folder`, `size`,
   `active`, `has_tick`, `has_imgui`, `has_layout`, `error`
 - `pvz.script_dir`: absolute directory of the running script
@@ -68,6 +75,9 @@ Indices are zero-based, matching the game's slot and grid indices.
 - `pvz.chooser()` → `need`, `chosen`, `busy`, `seeds` (`seed`, `selected`)
 - `pvz.pick_seed(seed_type, selected)`, `pvz.start_level()`
 - `pvz.shovel(col, row)`, `pvz.pause(paused)`
+- `pvz.llm_start(url, api_key, body)` starts an asynchronous OpenAI-compatible
+  chat-completions POST; `pvz.llm_busy()` reports whether one is in flight;
+  `pvz.llm_poll()` returns `nil` or `{ ok, status, body, error }`.
 - `pvz.reload()` → requests a reload after the current callback
 - `pvz.log(...)`, `print(...)` → the game log prefixed with `[lua]`
 
@@ -117,8 +127,10 @@ Supported control types are `text` (`text`), `separator`, `checkbox` (`id`,
 `on_ui_event(id, value)`; a pressed button calls `on_ui_event(id)`; an edited
 input calls `on_ui_event(id, text)`. The layout is rebuilt while its tab is
 visible, so return values that reflect current state.
-The `log` control (`id`, `lines`, optional `height`) renders a scrollable
-child window that follows the newest line.
+The `log` control (`id`, `lines`, optional `height`) renders a read-only
+multiline input box, so the text can be selected with the mouse and copied
+with Ctrl+A / Ctrl+C. Lines are displayed newest-first. Without a positive
+`height`, the box consumes the remaining height of the manager window.
 
 The manager is drawn with Dear ImGui 1.92.7-docking using the game's existing
 `Graphics::DrawTrianglesTex` path. Mouse/touch and wheel events are forwarded
@@ -132,29 +144,28 @@ is written.
 The vendored sources are `third_party/imgui` (Dear ImGui 1.92.7-docking,
 MIT) and `third_party/imgui_lua_bindings` (the generated gomgen bindings).
 
-## First autoplay plugin
+## Autoplay script
 
-[`scripts/autoplay/main.lua`](../scripts/autoplay/main.lua) is a rule-based starter bot:
+[`scripts/autoplay/main.lua`](../scripts/autoplay/main.lua) uses the host only
+as a stable state/action bridge. All decisions come from a cloud LLM over the
+OpenAI-compatible Chat Completions API. When `Autoplay enabled` is checked:
 
-- collects sun/drops through the normal collectible path;
-- builds a Sunflower economy on land rows;
-- places shooters, Wall-nuts, Lily Pads and Flower Pots, preferring the least
-  defended row;
-- applies Twin Sunflower / Gatling Pea / Winter Melon / Gloom-shroom /
-  Spikerock upgrades when those packets exist;
-- uses Cherry Bomb, Jalapeno, Squash, Ice-shroom or Doom-shroom when danger is
-  close;
-- adds Pumpkins to established defenses.
-- supplies its tab's control layout through `ui_layout()`: board status and an
-  autoplay enable/disable checkbox, handled by `on_ui_event()`.
+- it collects sun/drops automatically;
+- in `chooser` it lets the model pick/unpick seeds and start only after all
+  card slots are chosen;
+- in `playing` it lets the model plant, shovel, pause/resume, or wait;
+- it sends the compact state snapshot plus the last action result (`R|...`)
+  to the model at a throttled rate (one request in flight);
+- it parses the model's single JSON action, validates and executes it, and
+  returns the result on the next turn;
+- requests pause while phase is `dialog` or `other`, and the start transition
+  is guarded against duplicate calls.
 
-It requires a manually chosen seed deck and starts acting only when
-`SCENE_PLAYING` is active with no dialog. It deliberately does not drive the
-seed chooser, menus or award screens in this first version: choose cards and
-start the level as usual; the bot plays the board and stops on pause/award.
-Full loop automation can be added through the same host later.
+The tab contains Base URL, Model, API key, the enable checkbox, status text,
+and the copyable concise log (`PHASE`, `REQ`, `OK`, `FAIL`, `SKIP`). The LLM
+config is stored next to the script in `llm_config.txt`; it is read with
+whitespace trimmed so CRLF copied between Windows and Android is harmless.
 
-A practical pool-endless starter deck is Sunflower, Repeater, Gatling Pea,
-Wall-nut, Lily Pad, Melon-pult, Winter Melon and Cherry Bomb. Add Flower Pot
-for roof levels; Pumpkin, Squash, Jalapeno, Ice-shroom and Doom-shroom are
-recognized if selected.
+Keep the host contract stable: changing only `scripts/autoplay/main.lua` and
+copying it to the script folder hot-reloads in about 500 ms, with no rebuild.
+Only adding new native capabilities to `pvz.*` requires rebuilding the host.
