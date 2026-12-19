@@ -47,7 +47,7 @@ recreates the VM and reloads every script. The switch is persisted in
 
 Indices are zero-based, matching the game's slot and grid indices.
 
-- `pvz.api_version`: host API version (`3`). Scripts should check this before
+- `pvz.api_version`: host API version (`4`). Scripts should check this before
   relying on newer fields.
 - `pvz.app()`: `phase` (`chooser`, `dialog`, `playing`, `ended`, or `other`),
   `game_scene`, `game_mode`, `board_available`, `choosing_seeds`,
@@ -151,6 +151,23 @@ mbedTLS + bundled Mozilla CA bundle as the LLM client. Only http:// and
 https:// URLs are accepted; redirects stop after 5 hops. Request body limit
 is 1 MiB and response body limit is 4 MiB. The Lua HTTP slot is independent
 from the LLM request slot, so both may be in flight at once.
+
+### Tree of Wisdom API (API v4)
+
+`pvz.board().challenge` additionally exposes `tree_mode`, `tree_speaking`,
+`tree_talk_index`, and `tree_size`. `pvz.set_tree_wisdom_text(text)` sets a
+temporary replacement for the Tree of Wisdom speech-bubble text; `nil` clears
+it and restores the original `[TREE_OF_WISDOM_n]` string. The override field
+is never persisted in saves.
+
+The [`scripts/wisdom`](../scripts/wisdom/main.lua) script uses these fields:
+when enabled and in Tree of Wisdom mode, it asks the configured LLM for a
+batch of original aphorisms through `pvz.http_start`, caches them in
+`wisdom_quotes.txt` beside the script, and consumes one cached line each time
+the tree starts a new speech. When the pool is low it generates another batch
+in the background. If no quote is ready yet the bubble shows `...`. Disabling
+the script or leaving Tree of Wisdom restores the vanilla text. See
+[WISDOM.md](WISDOM.md) for details.
 
 `use_seed` goes through `SeedPacket::MouseDown` and
 `Board::MouseDownWithPlant`: it respects sun, cooldowns, terrain, Lily Pad /
