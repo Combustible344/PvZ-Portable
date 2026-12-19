@@ -1068,22 +1068,18 @@ namespace PvzpLuaScriptHost
 	void Tick()
 	{
 		if (!gVmEnabled)
-		{
-			// Keep the host's ImGui frame alive with an empty draw list so the
-			// manager window disappears immediately when the VM is turned off.
-			if (PvzpImGuiHost::IsInitialized())
-			{
-				PvzpImGuiHost::NewFrame();
-				PvzpImGuiHost::Render();
-			}
 			return;
-		}
 
 		TickInternal();
+	}
+
+	void RenderImGui()
+	{
 		if (!PvzpImGuiHost::IsInitialized())
 			return;
 		PvzpImGuiHost::NewFrame();
-		DrawManagerWindow();
+		if (gVmEnabled)
+			DrawManagerWindow();
 		PvzpImGuiHost::Render();
 	}
 
