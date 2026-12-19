@@ -21,6 +21,9 @@ namespace PvzpLuaScriptHost
 	// Unloads the script state while keeping the Lua manager window available.
 	void UnloadAllScripts();
 	void ReloadAllScripts();
+
+	// Called by Challenge when the Tree of Wisdom starts a new speech line.
+	void NotifyTreeOfWisdomSpeech(int theTalkIndex, int theTreeSize);
 }
 
 #endif

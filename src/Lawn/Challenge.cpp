@@ -50,6 +50,7 @@
 #include "../PvzpLib/PvzpParticle.h"
 #include "../PvzpLib/EffectSystem.h"
 #include "../PvzpLib/PvzpStringFile.h"
+#include "../Plugin/PvzpLuaScriptHost.h"
 #include "widget/WidgetManager.h"
 #include "Widget/AchievementsScreen.h"
 #include <algorithm>
@@ -5135,6 +5136,7 @@ void Challenge::TreeOfWisdomBabble()
 	{
 		mTreeOfWisdomTalkIndex = Rand(4) + (aTreeSize < 12 ? 201 : aTreeSize < 50 ? 301 : 401);
 	}
+	PvzpLuaScriptHost::NotifyTreeOfWisdomSpeech(mTreeOfWisdomTalkIndex, aTreeSize);
 }
 
 void Challenge::TreeOfWisdomGiveWisdom()
@@ -5163,6 +5165,7 @@ void Challenge::TreeOfWisdomGiveWisdom()
 	{
 		mTreeOfWisdomTalkIndex = std::clamp(aTreeSize - 1, 1, 49);
 	}
+	PvzpLuaScriptHost::NotifyTreeOfWisdomSpeech(mTreeOfWisdomTalkIndex, aTreeSize);
 }
 
 void Challenge::TreeOfWisdomSayRepeat()
@@ -5186,6 +5189,7 @@ void Challenge::TreeOfWisdomSayRepeat()
 	}
 
 	mChallengeStateCounter = 600;
+	PvzpLuaScriptHost::NotifyTreeOfWisdomSpeech(mTreeOfWisdomTalkIndex, aTreeSize);
 }
 
 void Challenge::TreeOfWisdomToolUpdate(GridItem* theZenTool)
