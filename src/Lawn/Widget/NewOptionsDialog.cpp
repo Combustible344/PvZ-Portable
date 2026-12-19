@@ -246,8 +246,20 @@ void NewOptionsDialog::CheckboxChecked(int theId, bool checked)
 
 	case NewOptionsDialog::NewOptionsDialog_HardwareAcceleration:
 		// Hardware acceleration is the only rendering mode in this port.
-		if (!checked)
-			mHardwareAccelerationCheckbox->SetChecked(true, false);
+		// Restore the tick without notifying the listener again, then explain
+		// why the option cannot be changed using the game's own dialog UI.
+		mHardwareAccelerationCheckbox->SetChecked(true, false);
+		mApp->DoDialog(
+			Dialogs::DIALOG_INFO,
+			true,
+			mApp->GetString("OPTIONS_3D_ACCELERATION", "3D Acceleration"),
+			mApp->GetString(
+				"OPTIONS_3D_ACCELERATION_LOCKED",
+				"3D Acceleration is always enabled in this version and cannot be changed."
+			),
+			"[DIALOG_BUTTON_OK]",
+			Dialog::BUTTONS_FOOTER
+		);
 		break;
 	}
 }
