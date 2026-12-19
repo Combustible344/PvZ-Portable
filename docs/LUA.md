@@ -1,36 +1,46 @@
 # Lua Scripts
 
-The build includes Lua 5.4.7, a small script host that reads game state
-directly, and a Dear ImGui 1.92.7-docking bridge for Lua-driven panels. There
-is no exported plugin API or DLL loader. Game logic stays in C++; the Lua
-layer only receives snapshots and calls existing game actions. The autoplay
-bot is a Lua script, not a C++ game mode.
+The build includes Lua 5.4.7 and a script host that reads game state directly.
+There is no exported plugin API or DLL loader. Game logic stays in C++; the
+Lua layer only receives snapshots and calls existing game actions. The
+autoplay bot is a Lua script, not a C++ game mode.
 
 ## Script location and lifecycle
 
-The host creates this directory at startup and loads `autoplay.lua` from it:
+The host creates this directory at startup and scans its subfolders. Each
+script lives in its own folder:
 
-- Windows: `%APPDATA%\io.github.wszqkzqk\PvZPortable\scripts\autoplay.lua`
-- Android: `/sdcard/Android/data/io.github.wszqkzqk.pvzportable/files/scripts/autoplay.lua`
+- Windows: `%APPDATA%\io.github.wszqkzqk\PvZPortable\scripts\autoplay\`
+- Android: `/sdcard/Android/data/io.github.wszqkzqk.pvzportable/files/scripts/autoplay/`
 
-The host checks the file about every 500 ms and reloads it after its write time
-or size changes. An error in a new script leaves the previous loaded script in
-place; a runtime error stops the new script's tick callback until the next
-file change. `on_load` and `on_unload` are optional; `on_tick(dt_ms)` is called
-about every 100 ms while the game is running, including menus (the script can
-check the scene). All callbacks run on the main thread and protected by
-`pcall`. A per-callback instruction budget stops an accidental infinite loop.
+A script folder needs `main.lua` and `script.json`. The manifest currently has
+one field, the script's display name:
+
+```json
+{
+    "name": "Autoplay"
+}
+```
+
+The host rescans folders about every 500 ms, hot-reloads a script after its
+`main.lua` changes, and loads each script in its own Lua state. A load/runtime
+error is shown in that script's tab and stops its `on_tick` until the file
+changes or all scripts are reloaded. `on_load` and `on_unload` are optional;
+`on_tick(dt_ms)` is called about every 100 ms while the game is running,
+including menus (the script can check the scene). All callbacks run on the
+main thread and are protected by `pcall`. A per-callback instruction budget
+stops an accidental infinite loop.
 
 On Android after the directory exists:
 
 ```powershell
-adb push scripts/autoplay.lua /sdcard/Android/data/io.github.wszqkzqk.pvzportable/files/scripts/autoplay.lua
+adb push scripts/autoplay /sdcard/Android/data/io.github.wszqkzqk.pvzportable/files/scripts/
 ```
 
 The main-menu Options dialog has a native **Lua VM (ImGui)**
 checkbox. Unchecking it runs `on_unload`, closes the Lua state, stops
 ticking/reload checks and closes the Lua VM Manager window. Checking it again
-recreates the VM and reloads `autoplay.lua`. The switch is on by default and
+recreates the VM and reloads every script. The switch is on by default and
 lasts for the current run.
 
 ## `pvz` table
@@ -42,8 +52,9 @@ Indices are zero-based, matching the game's slot and grid indices.
   `num_waves`, `total_spawned_waves`, `survival_stage`, `main_counter`,
   `update_counter`, `paused`, `level_complete`, counts)
 - `pvz.player()`: profile snapshot
-- `pvz.list_scripts()`: `.lua` files in the scripts directory with
-  `name`, `size`, `active`, `has_tick`, `has_imgui`
+- `pvz.list_scripts()`: discovered script folders with `name`, `folder`, `size`,
+  `active`, `has_tick`, `has_imgui`, `has_layout`, `error`
+- `pvz.script_dir`: absolute directory of the running script
 - `pvz.seed_packet_count()`, `pvz.seed_packet(slot)`: `slot`, `seed_type`,
   `imitater_type`, `cost`, `refresh_counter`, `refresh_time`, `active`,
   `can_pickup`
@@ -63,55 +74,60 @@ Flower Pot requirements and upgrade rules. It never spawns a plant directly.
 `pvz.plants()`, `pvz.zombies()` and snapshots are copies; Lua never gets a raw
 game pointer.
 
-The script may `require` additional `.lua` modules from the same scripts
-directory. Standard Lua libraries are available. Keep expensive work out of
-`on_tick`; the host calls it at about 10 Hz and bulk per-object work belongs in
-C++ or in occasional decisions.
+The script may `require` additional `.lua` modules from its own script folder.
+Standard Lua libraries are available. Keep expensive work out of `on_tick`;
+the host calls it at about 10 Hz and bulk per-object work belongs in C++ or in
+occasional decisions.
 
-## ImGui (`imgui` table)
+## Script UI layout
 
-The host owns the ImGui frame (`NewFrame`, `Render`, font texture and overlay
-drawing). Do not call `imgui.NewFrame`, `imgui.EndFrame`, `imgui.Render`,
-`imgui.GetDrawData` or `imgui.DestroyContext` from Lua; they are removed from
-the table. The common
-`ImGui::` functions and enum/flag constants are exposed as `imgui.*` and as
-global constants (for example `ImGuiCond_FirstUseEver`). `ImDrawList*`
-operations use the same names with the draw list as their first argument, and
-`imgui.GetWindowDrawList()` returns a draw list handle. About 300 ImGui
-functions are available. The binding was generated for the ImGui docking
-branch; the host itself does not enable docking or multi-viewport mode.
+The host draws one **Lua VM Manager** window. The `main` tab is the management
+page and contains the `Unload all scripts` and `Reload all scripts` buttons.
+Every loaded script gets its own tab, named from `script.json`.
 
-The host owns a single **Lua VM Manager** window. Its top row has
-`Unload all scripts` and `Reload all scripts` buttons. Below that is a tab
-bar: the host's own `main` tab is the management page, and the loaded script
-gets its own tab (currently `autoplay`). A script's optional `on_imgui()`
-callback runs while its tab is visible and draws only the contents of that
-tab; it must not call `imgui.Begin` or `imgui.End`.
+A script supplies its tab's control layout by defining `ui_layout()` and
+returning an array of control tables. The host reads this table while the
+tab is visible and creates the widgets itself:
 
 ```lua
-function on_imgui()
-    local changed, enabled = imgui.Checkbox("Enabled", state.enabled)
-    if changed then state.enabled = enabled end
+function ui_layout()
+    return {
+        { type = "text", text = "Hello from this script" },
+        { type = "separator" },
+        { type = "checkbox", id = "enabled", label = "Enabled", value = state.enabled },
+        { type = "button", id = "reset", label = "Reset" },
+    }
+end
+
+function on_ui_event(id, value)
+    if id == "enabled" then
+        state.enabled = value
+    elseif id == "reset" then
+        state.enabled = true
+    end
 end
 ```
 
-Mouse/touch and wheel events are forwarded before the game's widget system.
-While the pointer is over an ImGui window, the host sends `WantCaptureMouse`
-to the game and blocks click-through. Keyboard and gamepad input are not
-forwarded to ImGui in this version. ImGui's default font only contains Latin
-glyphs; Chinese labels need a font added to the atlas.
+Supported control types are `text` (`text`), `separator`, `checkbox` (`id`,
+`label`, `value`) and `button` (`id`, `label`). A changed checkbox calls
+`on_ui_event(id, value)`; a pressed button calls `on_ui_event(id)`. The layout
+is rebuilt while its tab is visible, so return values that reflect current
+state.
 
-The renderer uses the game's existing `Graphics::DrawTrianglesTex` path and
-clips ImGui triangles against each draw command's clip rectangle, so the same
-overlay works on all graphics backends without per-backend ImGui renderers.
-No `imgui.ini` or ImGui log file is written; panel state lives in Lua.
+The manager is drawn with Dear ImGui 1.92.7-docking using the game's existing
+`Graphics::DrawTrianglesTex` path. Mouse/touch and wheel events are forwarded
+before the game's widget system; while the pointer is over the manager, game
+clicks behind it are blocked. Keyboard and gamepad input are not forwarded to
+ImGui in this version. ImGui's default font only contains Latin glyphs;
+Chinese labels need a font added to the atlas. No `imgui.ini` or ImGui log file
+is written.
 
 The vendored sources are `third_party/imgui` (Dear ImGui 1.92.7-docking,
 MIT) and `third_party/imgui_lua_bindings` (the generated gomgen bindings).
 
 ## First autoplay plugin
 
-[`scripts/autoplay.lua`](../scripts/autoplay.lua) is a rule-based starter bot:
+[`scripts/autoplay/main.lua`](../scripts/autoplay/main.lua) is a rule-based starter bot:
 
 - collects sun/drops through the normal collectible path;
 - builds a Sunflower economy on land rows;
@@ -122,8 +138,8 @@ MIT) and `third_party/imgui_lua_bindings` (the generated gomgen bindings).
 - uses Cherry Bomb, Jalapeno, Squash, Ice-shroom or Doom-shroom when danger is
   close;
 - adds Pumpkins to established defenses.
-- supplies its own controls in the `autoplay` tab (`on_imgui`): board status
-  and an autoplay enable/disable checkbox.
+- supplies its tab's control layout through `ui_layout()`: board status and an
+  autoplay enable/disable checkbox, handled by `on_ui_event()`.
 
 It requires a manually chosen seed deck and starts acting only when
 `SCENE_PLAYING` is active with no dialog. It deliberately does not drive the

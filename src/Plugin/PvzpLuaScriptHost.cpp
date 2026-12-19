@@ -20,14 +20,18 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 void LoadImGuiBindings(lua_State* theLua);
 void LoadImDrawListBindings(lua_State* theLua);
@@ -39,22 +43,31 @@ namespace
 	constexpr uint32_t kScriptInstructionStep = 100000;
 	constexpr uint32_t kScriptInstructionBudget = 20 * 1000 * 1000;
 
-	lua_State* gLua = nullptr;
 	std::filesystem::path gScriptDirectory;
-	std::filesystem::path gScriptPath;
-	std::filesystem::file_time_type gScriptWriteTime{};
-	uintmax_t gScriptSize = 0;
-	bool gScriptStampValid = false;
-	bool gScriptExists = false;
-	bool gScriptError = false;
-	bool gReloadRequested = false;
+
+	struct ScriptInstance
+	{
+		std::string mName;
+		std::filesystem::path mFolder;
+		std::filesystem::path mEntryPath;
+		std::filesystem::path mManifestPath;
+		lua_State* mLua = nullptr;
+		bool mError = false;
+		bool mReloadRequested = false;
+		bool mStampValid = false;
+		std::filesystem::file_time_type mWriteTime{};
+		uintmax_t mSize = 0;
+		uint64_t mNextTickMs = 0;
+		uint64_t mLastTickMs = 0;
+	};
+
+	std::vector<ScriptInstance> gScripts;
+	ScriptInstance* gCallingScript = nullptr;
 	bool gReloadCheckScheduled = true;
 	bool gShuttingDown = false;
 	bool gVmEnabled = true;
 	bool gScriptsUnloaded = false;
-	uint64_t gNextTickMs = 0;
 	uint64_t gNextReloadCheckMs = 0;
-	uint64_t gLastTickMs = 0;
 	uint32_t gInstructionBudget = 0;
 
 	uint64_t NowMs()
@@ -270,51 +283,38 @@ namespace
 
 	int LuaListScripts(lua_State* theLua)
 	{
-		std::vector<std::filesystem::path> aPaths;
-		std::error_code aDirectoryError;
-		std::filesystem::directory_iterator anIterator(gScriptDirectory, aDirectoryError);
-		const std::filesystem::directory_iterator anEnd;
-		while (!aDirectoryError && anIterator != anEnd)
-		{
-			std::error_code aFileError;
-			const bool aRegularFile = anIterator->is_regular_file(aFileError);
-			if (!aFileError && aRegularFile && anIterator->path().extension() == ".lua")
-				aPaths.push_back(anIterator->path());
-			anIterator.increment(aDirectoryError);
-		}
-		std::sort(aPaths.begin(), aPaths.end(), [](const std::filesystem::path& theLeft,
-			const std::filesystem::path& theRight)
-		{
-			return Sexy::PathToU8(theLeft.filename()) < Sexy::PathToU8(theRight.filename());
-		});
-
-		lua_createtable(theLua, static_cast<int>(aPaths.size()), 0);
+		lua_createtable(theLua, static_cast<int>(gScripts.size()), 0);
 		lua_Integer anIndex = 0;
-		for (const std::filesystem::path& aPath : aPaths)
+		for (const ScriptInstance& aScript : gScripts)
 		{
-			const bool aActive = gLua != nullptr && aPath == gScriptPath;
+			const bool aActive = aScript.mLua != nullptr;
 			bool aHasTick = false;
 			bool aHasImGui = false;
-			if (aActive)
+			bool aHasLayout = false;
+			if (aScript.mLua != nullptr)
 			{
-				lua_getglobal(gLua, "on_tick");
-				aHasTick = lua_isfunction(gLua, -1);
-				lua_pop(gLua, 1);
-				lua_getglobal(gLua, "on_imgui");
-				aHasImGui = lua_isfunction(gLua, -1);
-				lua_pop(gLua, 1);
+				for (const auto& [aName, aResult] : std::initializer_list<std::pair<const char*, bool*>>{
+					{ "on_tick", &aHasTick }, { "on_imgui", &aHasImGui }, { "ui_layout", &aHasLayout } })
+				{
+					lua_getglobal(aScript.mLua, aName);
+					*aResult = lua_isfunction(aScript.mLua, -1);
+					lua_pop(aScript.mLua, 1);
+				}
 			}
 
-			std::error_code aSizeError;
-			const uintmax_t aSize = std::filesystem::file_size(aPath, aSizeError);
-			lua_createtable(theLua, 0, 6);
-			const std::string aName = Sexy::PathToU8(aPath.filename());
+			lua_createtable(theLua, 0, 8);
+			const std::string aName = aScript.mName;
+			const std::string aFolder = Sexy::PathToU8(aScript.mFolder.filename());
 			lua_pushlstring(theLua, aName.data(), aName.size());
 			lua_setfield(theLua, -2, "name");
-			SetTableInteger(theLua, "size", aSizeError ? -1 : static_cast<lua_Integer>(aSize));
+			lua_pushlstring(theLua, aFolder.data(), aFolder.size());
+			lua_setfield(theLua, -2, "folder");
+			SetTableInteger(theLua, "size", static_cast<lua_Integer>(aScript.mSize));
 			SetTableBool(theLua, "active", aActive);
 			SetTableBool(theLua, "has_tick", aHasTick);
 			SetTableBool(theLua, "has_imgui", aHasImGui);
+			SetTableBool(theLua, "has_layout", aHasLayout);
+			SetTableBool(theLua, "error", aScript.mError);
 			lua_rawseti(theLua, -2, ++anIndex);
 		}
 		return 1;
@@ -497,7 +497,8 @@ namespace
 
 	int LuaRequestReload(lua_State* theLua)
 	{
-		gReloadRequested = true;
+		if (gCallingScript != nullptr)
+			gCallingScript->mReloadRequested = true;
 		lua_pushboolean(theLua, 1);
 		return 1;
 	}
@@ -509,7 +510,7 @@ namespace
 		return aPath;
 	}
 
-	void SetupLuaState(lua_State* theLua)
+	void SetupLuaState(lua_State* theLua, const ScriptInstance& theScript)
 	{
 		luaL_openlibs(theLua);
 		lua_sethook(theLua, &LuaInstructionHook, LUA_MASKCOUNT, kScriptInstructionStep);
@@ -519,8 +520,9 @@ namespace
 		{
 			lua_getfield(theLua, -1, "path");
 			const char* anOldPath = lua_tostring(theLua, -1);
-			std::string aPath = NormalizeLuaPath(gScriptDirectory) + "/?.lua;"
-				+ NormalizeLuaPath(gScriptDirectory) + "/?/init.lua";
+			std::string aPath = NormalizeLuaPath(theScript.mFolder) + "/?.lua;"
+				+ NormalizeLuaPath(theScript.mFolder) + "/?/init.lua;"
+				+ NormalizeLuaPath(gScriptDirectory) + "/?.lua";
 			if (anOldPath != nullptr && *anOldPath != '\0')
 			{
 				aPath += ';';
@@ -535,6 +537,8 @@ namespace
 		lua_newtable(theLua);
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");
+		lua_pushstring(theLua, NormalizeLuaPath(theScript.mFolder).c_str());
+		lua_setfield(theLua, -2, "script_dir");
 
 		const struct { const char* mName; lua_CFunction mFunction; } aFunctions[] = {
 			{ "get_version", &LuaGetVersion },
@@ -586,127 +590,364 @@ namespace
 		lua_close(theLua);
 	}
 
-	bool ReadScriptFile(std::string& theCode)
+		bool ReadTextFile(const std::filesystem::path& thePath, std::string& theText)
 	{
-		std::ifstream aFile(gScriptPath, std::ios::binary);
+		std::ifstream aFile(thePath, std::ios::binary);
 		if (!aFile)
 			return false;
-		theCode.assign(std::istreambuf_iterator<char>(aFile), std::istreambuf_iterator<char>());
+		theText.assign(std::istreambuf_iterator<char>(aFile), std::istreambuf_iterator<char>());
 		return true;
 	}
 
-	bool ReloadScript()
+	std::string ReadManifestName(const std::filesystem::path& thePath)
+	{
+		std::string aText;
+		if (!ReadTextFile(thePath, aText))
+			return {};
+		size_t aSearch = 0;
+		while (true)
+		{
+			const size_t aKey = aText.find("\"name\"", aSearch);
+			if (aKey == std::string::npos)
+				return {};
+			aSearch = aKey + 6;
+			size_t aPos = aSearch;
+			while (aPos < aText.size() && std::isspace(static_cast<unsigned char>(aText[aPos])))
+				++aPos;
+			if (aPos >= aText.size() || aText[aPos] != ':')
+				continue;
+			++aPos;
+			while (aPos < aText.size() && std::isspace(static_cast<unsigned char>(aText[aPos])))
+				++aPos;
+			if (aPos >= aText.size() || aText[aPos] != '"')
+				continue;
+			++aPos;
+			std::string aResult;
+			while (aPos < aText.size())
+			{
+				const char aChar = aText[aPos++];
+				if (aChar == '"')
+					return aResult;
+				if (aChar == '\\' && aPos < aText.size())
+				{
+					const char aEscaped = aText[aPos++];
+					switch (aEscaped)
+					{
+					case 'n': aResult += '\n'; break;
+					case 'r': aResult += '\r'; break;
+					case 't': aResult += '\t'; break;
+					default: aResult += aEscaped; break;
+					}
+				}
+				else
+				{
+					aResult += aChar;
+				}
+			}
+			return {};
+		}
+	}
+
+	struct ScriptFolder
+	{
+		std::filesystem::path mFolder;
+		std::string mName;
+	};
+
+	std::vector<ScriptFolder> DiscoverScriptFolders()
+	{
+		std::vector<ScriptFolder> aResult;
+		std::error_code aDirectoryError;
+		std::filesystem::directory_iterator anIterator(gScriptDirectory, aDirectoryError);
+		const std::filesystem::directory_iterator anEnd;
+		while (!aDirectoryError && anIterator != anEnd)
+		{
+			std::error_code aFileError;
+			if (anIterator->is_directory(aFileError) && !aFileError)
+			{
+				const std::filesystem::path aFolder = anIterator->path();
+				const std::filesystem::path aEntry = aFolder / "main.lua";
+				const std::filesystem::path aManifest = aFolder / "script.json";
+				std::error_code aEntryError;
+				std::error_code aManifestError;
+				if (std::filesystem::is_regular_file(aEntry, aEntryError) && !aEntryError
+					&& std::filesystem::is_regular_file(aManifest, aManifestError) && !aManifestError)
+				{
+					std::string aName = ReadManifestName(aManifest);
+					if (aName.empty())
+						aName = Sexy::PathToU8(aFolder.filename());
+					aResult.push_back({ aFolder, std::move(aName) });
+				}
+			}
+			anIterator.increment(aDirectoryError);
+		}
+		std::sort(aResult.begin(), aResult.end(), [](const ScriptFolder& theLeft, const ScriptFolder& theRight)
+		{
+			return Sexy::PathToU8(theLeft.mFolder.filename()) < Sexy::PathToU8(theRight.mFolder.filename());
+		});
+		return aResult;
+	}
+
+	void CloseScriptState(ScriptInstance& theScript)
+	{
+		if (theScript.mLua == nullptr)
+			return;
+		gCallingScript = &theScript;
+		UnloadLuaState(theScript.mLua);
+		gCallingScript = nullptr;
+		theScript.mLua = nullptr;
+	}
+
+	bool ReloadScript(ScriptInstance& theScript)
 	{
 		std::string aCode;
-		std::error_code anError;
-		const bool anExists = std::filesystem::is_regular_file(gScriptPath, anError);
-		if (!anExists)
+		if (!ReadTextFile(theScript.mEntryPath, aCode))
 		{
-			if (gLua != nullptr)
-			{
-				PvzpLogLn("[lua] script removed: {}", Sexy::PathToU8(gScriptPath));
-				UnloadLuaState(gLua);
-				gLua = nullptr;
-			}
-			gScriptExists = false;
-			gScriptStampValid = true;
-			gScriptError = false;
-			return false;
-		}
-
-		gScriptExists = true;
-		gScriptSize = std::filesystem::file_size(gScriptPath, anError);
-		gScriptWriteTime = std::filesystem::last_write_time(gScriptPath, anError);
-		gScriptStampValid = true;
-
-		if (!ReadScriptFile(aCode))
-		{
-			PvzpLogLn("[lua] failed to read script: {}", Sexy::PathToU8(gScriptPath));
+			CloseScriptState(theScript);
+			theScript.mError = true;
+			PvzpLogLn("[lua] failed to read script: {}", Sexy::PathToU8(theScript.mEntryPath));
 			return false;
 		}
 
 		lua_State* aNewLua = luaL_newstate();
 		if (aNewLua == nullptr)
 		{
-			PvzpLogLn("[lua] failed to allocate Lua state");
+			theScript.mError = true;
+			PvzpLogLn("[lua] failed to allocate Lua state for {}", theScript.mName);
 			return false;
 		}
-		SetupLuaState(aNewLua);
+		SetupLuaState(aNewLua, theScript);
+		const std::string aChunkName = "@" + NormalizeLuaPath(theScript.mEntryPath);
 
+		gCallingScript = &theScript;
 		ArmInstructionBudget();
-		if (luaL_loadbufferx(aNewLua, aCode.data(), aCode.size(), "@autoplay.lua", "t") != LUA_OK)
+		if (luaL_loadbufferx(aNewLua, aCode.data(), aCode.size(), aChunkName.c_str(), "t") != LUA_OK)
 		{
 			SetLuaError("load", aNewLua);
 			lua_close(aNewLua);
+			gCallingScript = nullptr;
+			theScript.mError = true;
 			return false;
 		}
 		if (lua_pcall(aNewLua, 0, 0, 0) != LUA_OK)
 		{
 			SetLuaError("load", aNewLua);
 			lua_close(aNewLua);
+			gCallingScript = nullptr;
+			theScript.mError = true;
 			return false;
 		}
 		gInstructionBudget = 0;
 		if (!CallLuaFunction(aNewLua, "on_load", false))
 		{
+			gCallingScript = nullptr;
 			lua_close(aNewLua);
+			theScript.mError = true;
 			return false;
 		}
+		gCallingScript = nullptr;
 
-		lua_State* anOldLua = gLua;
-		gLua = aNewLua;
-		gScriptError = false;
-		gReloadRequested = false;
-		gNextTickMs = 0;
-		gLastTickMs = 0;
+		lua_State* anOldLua = theScript.mLua;
+		theScript.mLua = aNewLua;
+		theScript.mError = false;
+		theScript.mReloadRequested = false;
+		theScript.mNextTickMs = 0;
+		theScript.mLastTickMs = 0;
 		if (anOldLua != nullptr)
+		{
 			UnloadLuaState(anOldLua);
-		PvzpLogLn("[lua] loaded {}", Sexy::PathToU8(gScriptPath));
+			theScript.mReloadRequested = false;
+		}
+		PvzpLogLn("[lua] loaded {} ({})", theScript.mName, Sexy::PathToU8(theScript.mEntryPath));
 		return true;
 	}
 
-	bool ReadScriptStamp(bool& theExists, std::filesystem::file_time_type& theWriteTime, uintmax_t& theSize)
+	void RefreshScripts(bool theForce)
 	{
-		std::error_code anError;
-		theExists = std::filesystem::is_regular_file(gScriptPath, anError);
-		if (!theExists)
-			return true;
-		theWriteTime = std::filesystem::last_write_time(gScriptPath, anError);
-		if (anError)
-			return false;
-		theSize = std::filesystem::file_size(gScriptPath, anError);
-		return !anError;
+		const std::vector<ScriptFolder> aFolders = DiscoverScriptFolders();
+
+		for (auto anIterator = gScripts.begin(); anIterator != gScripts.end();)
+		{
+			const bool aFound = std::any_of(aFolders.begin(), aFolders.end(),
+				[&](const ScriptFolder& theFolder) { return theFolder.mFolder == anIterator->mFolder; });
+			if (aFound)
+			{
+				++anIterator;
+				continue;
+			}
+			CloseScriptState(*anIterator);
+			anIterator = gScripts.erase(anIterator);
+		}
+
+		for (const ScriptFolder& aFolder : aFolders)
+		{
+			auto anIterator = std::find_if(gScripts.begin(), gScripts.end(),
+				[&](const ScriptInstance& theScript) { return theScript.mFolder == aFolder.mFolder; });
+			if (anIterator == gScripts.end())
+			{
+				ScriptInstance aScript;
+				aScript.mFolder = aFolder.mFolder;
+				aScript.mEntryPath = aFolder.mFolder / "main.lua";
+				aScript.mManifestPath = aFolder.mFolder / "script.json";
+				aScript.mName = aFolder.mName;
+				gScripts.push_back(std::move(aScript));
+				anIterator = std::prev(gScripts.end());
+			}
+
+			ScriptInstance& aScript = *anIterator;
+			aScript.mName = aFolder.mName;
+			std::error_code aStampError;
+			const std::filesystem::file_time_type aWriteTime = std::filesystem::last_write_time(aScript.mEntryPath, aStampError);
+			if (aStampError)
+				continue;
+			const uintmax_t aSize = std::filesystem::file_size(aScript.mEntryPath, aStampError);
+			if (aStampError)
+				continue;
+			const bool aChanged = !aScript.mStampValid || aWriteTime != aScript.mWriteTime || aSize != aScript.mSize;
+			if (!theForce && !aChanged && !aScript.mReloadRequested)
+				continue;
+			aScript.mStampValid = true;
+			aScript.mWriteTime = aWriteTime;
+			aScript.mSize = aSize;
+			ReloadScript(aScript);
+		}
+
+		std::sort(gScripts.begin(), gScripts.end(), [](const ScriptInstance& theLeft, const ScriptInstance& theRight)
+		{
+			return Sexy::PathToU8(theLeft.mFolder.filename()) < Sexy::PathToU8(theRight.mFolder.filename());
+		});
 	}
 
-	void CheckReload(bool theForce)
+	struct ScriptUiEvent
 	{
-		const uint64_t aNow = NowMs();
-		if (!theForce && !gReloadCheckScheduled && aNow < gNextReloadCheckMs)
-			return;
-		gReloadCheckScheduled = false;
-		gNextReloadCheckMs = aNow + kScriptReloadCheckMs;
+		std::string mId;
+		bool mHasBool = false;
+		bool mBool = false;
+	};
 
-		bool anExists = false;
-		std::filesystem::file_time_type aWriteTime{};
-		uintmax_t aSize = 0;
-		if (!ReadScriptStamp(anExists, aWriteTime, aSize))
+	void DrawScriptUi(ScriptInstance& theScript)
+	{
+		lua_State* aLua = theScript.mLua;
+		if (aLua == nullptr)
 			return;
-
-		const bool aChanged = !gScriptStampValid || anExists != gScriptExists
-			|| (anExists && (aWriteTime != gScriptWriteTime || aSize != gScriptSize));
-		if (!theForce && !aChanged && !gReloadRequested)
-			return;
-
-		if (!theForce && gReloadRequested)
-			gReloadRequested = false;
-		gScriptStampValid = true;
-		gScriptExists = anExists;
-		if (anExists)
+		lua_getglobal(aLua, "ui_layout");
+		if (!lua_isfunction(aLua, -1))
 		{
-			gScriptWriteTime = aWriteTime;
-			gScriptSize = aSize;
+			lua_pop(aLua, 1);
+			ImGui::TextUnformatted("This script does not define ui_layout().");
+			return;
 		}
-		ReloadScript();
+		ArmInstructionBudget();
+		gCallingScript = &theScript;
+		const int aCallResult = lua_pcall(aLua, 0, 1, 0);
+		gCallingScript = nullptr;
+		if (aCallResult != LUA_OK)
+		{
+			SetLuaError("ui_layout", aLua);
+			theScript.mError = true;
+			return;
+		}
+		if (!lua_istable(aLua, -1))
+		{
+			lua_pop(aLua, 1);
+			ImGui::TextUnformatted("ui_layout() must return a table.");
+			theScript.mError = true;
+			return;
+		}
+
+		std::vector<ScriptUiEvent> aEvents;
+		const int aCount = static_cast<int>(lua_rawlen(aLua, -1));
+		for (int i = 1; i <= aCount; ++i)
+		{
+			lua_rawgeti(aLua, -1, i);
+			if (!lua_istable(aLua, -1))
+			{
+				lua_pop(aLua, 1);
+				continue;
+			}
+
+			auto ReadString = [&](const char* theKey)
+			{
+				std::string aValue;
+				lua_getfield(aLua, -1, theKey);
+				if (lua_isstring(aLua, -1))
+				{
+					size_t aLength = 0;
+					const char* aText = lua_tolstring(aLua, -1, &aLength);
+					aValue.assign(aText, aLength);
+				}
+				lua_pop(aLua, 1);
+				return aValue;
+			};
+
+			const std::string aType = ReadString("type");
+			ImGui::PushID(i);
+			if (aType == "text")
+			{
+				const std::string aText = ReadString("text");
+				ImGui::TextUnformatted(aText.c_str());
+			}
+			else if (aType == "separator")
+			{
+				ImGui::Separator();
+			}
+			else if (aType == "checkbox")
+			{
+				const std::string aId = ReadString("id");
+				std::string aLabel = ReadString("label");
+				if (aLabel.empty())
+					aLabel = aId;
+				bool aChecked = false;
+				lua_getfield(aLua, -1, "value");
+				aChecked = lua_toboolean(aLua, -1) != 0;
+				lua_pop(aLua, 1);
+				if (ImGui::Checkbox(aLabel.c_str(), &aChecked))
+					aEvents.push_back({ aId, true, aChecked });
+			}
+			else if (aType == "button")
+			{
+				const std::string aId = ReadString("id");
+				const std::string aLabel = ReadString("label");
+				if (ImGui::Button(aLabel.c_str()))
+					aEvents.push_back({ aId, false, false });
+			}
+			else if (!aType.empty())
+			{
+				ImGui::Text("Unsupported control: %s", aType.c_str());
+			}
+			ImGui::PopID();
+			lua_pop(aLua, 1);
+		}
+		lua_pop(aLua, 1);
+
+		for (const ScriptUiEvent& anEvent : aEvents)
+		{
+			lua_getglobal(aLua, "on_ui_event");
+			if (!lua_isfunction(aLua, -1))
+			{
+				lua_pop(aLua, 1);
+				continue;
+			}
+			lua_pushlstring(aLua, anEvent.mId.data(), anEvent.mId.size());
+			int anArgCount = 1;
+			if (anEvent.mHasBool)
+			{
+				lua_pushboolean(aLua, anEvent.mBool ? 1 : 0);
+				anArgCount = 2;
+			}
+			ArmInstructionBudget();
+			gCallingScript = &theScript;
+			const int anEventResult = lua_pcall(aLua, anArgCount, 0, 0);
+			gCallingScript = nullptr;
+			if (anEventResult != LUA_OK)
+			{
+				SetLuaError("on_ui_event", aLua);
+				theScript.mError = true;
+				break;
+			}
+			if (theScript.mReloadRequested)
+				gReloadCheckScheduled = true;
+		}
 	}
 
 	void TickInternal()
@@ -715,25 +956,36 @@ namespace
 			return;
 
 		const uint64_t aNow = NowMs();
-		CheckReload(false);
-		if (gLua == nullptr || gScriptError)
-			return;
+		if (gReloadCheckScheduled || aNow >= gNextReloadCheckMs)
+		{
+			gReloadCheckScheduled = false;
+			gNextReloadCheckMs = aNow + kScriptReloadCheckMs;
+			RefreshScripts(false);
+		}
 
-		if (gNextTickMs == 0)
-			gNextTickMs = aNow;
-		if (aNow < gNextTickMs)
-			return;
+		for (ScriptInstance& aScript : gScripts)
+		{
+			if (aScript.mLua == nullptr || aScript.mError)
+				continue;
+			if (aScript.mNextTickMs == 0)
+				aScript.mNextTickMs = aNow;
+			if (aNow < aScript.mNextTickMs)
+				continue;
 
-		double aDeltaMs = 0.0;
-		if (gLastTickMs != 0)
-			aDeltaMs = static_cast<double>(aNow - gLastTickMs);
-		gLastTickMs = aNow;
-		gNextTickMs = aNow + kScriptTickIntervalMs;
+			double aDeltaMs = 0.0;
+			if (aScript.mLastTickMs != 0)
+				aDeltaMs = static_cast<double>(aNow - aScript.mLastTickMs);
+			aScript.mLastTickMs = aNow;
+			aScript.mNextTickMs = aNow + kScriptTickIntervalMs;
 
-		if (!CallLuaFunction(gLua, "on_tick", true, true, aDeltaMs))
-			gScriptError = true;
-		if (gReloadRequested)
-			gReloadCheckScheduled = true;
+			gCallingScript = &aScript;
+			const bool aOk = CallLuaFunction(aScript.mLua, "on_tick", false, true, aDeltaMs);
+			gCallingScript = nullptr;
+			if (!aOk)
+				aScript.mError = true;
+			if (aScript.mReloadRequested)
+				gReloadCheckScheduled = true;
+		}
 	}
 
 	void DrawManagerWindow()
@@ -746,50 +998,46 @@ namespace
 			return;
 		}
 
-		if (ImGui::Button("Unload all scripts"))
-		{
-			PvzpLuaScriptHost::UnloadAllScripts();
-		}
-		ImGui::SameLine();
-		if (ImGui::Button("Reload all scripts"))
-		{
-			PvzpLuaScriptHost::ReloadAllScripts();
-		}
-		ImGui::Separator();
-
 		if (ImGui::BeginTabBar("LuaScriptTabs"))
 		{
 			if (ImGui::BeginTabItem("main"))
 			{
+				if (ImGui::Button("Unload all scripts"))
+					PvzpLuaScriptHost::UnloadAllScripts();
+				ImGui::SameLine();
+				if (ImGui::Button("Reload all scripts"))
+					PvzpLuaScriptHost::ReloadAllScripts();
+				ImGui::Separator();
 				ImGui::TextUnformatted("Lua 5.4 script host");
 				if (gScriptsUnloaded)
 					ImGui::TextUnformatted("All scripts are unloaded.");
-				else if (gLua == nullptr && gScriptError)
-					ImGui::TextUnformatted("Script failed to load. Use Reload all scripts.");
-				else if (gLua == nullptr)
-					ImGui::TextUnformatted("No script loaded.");
+				else if (gScripts.empty())
+					ImGui::TextUnformatted("No scripts loaded.");
 				else
-					ImGui::TextUnformatted("Script loaded.");
-
-				if (!gScriptPath.empty())
+					ImGui::Text("%d script(s) loaded.", static_cast<int>(gScripts.size()));
+				if (!gScriptDirectory.empty())
 				{
 					ImGui::Separator();
-					const std::string aDirectory = Sexy::PathToU8(gScriptPath.parent_path());
+					const std::string aDirectory = Sexy::PathToU8(gScriptDirectory);
 					ImGui::TextWrapped("Scripts directory: %s", aDirectory.c_str());
-					ImGui::TextUnformatted("Use the buttons above to unload or reload every script.");
+					ImGui::TextUnformatted("Each script lives in its own folder with script.json and main.lua.");
 				}
 				ImGui::EndTabItem();
 			}
 
-			if (gLua != nullptr && !gScriptError)
+			for (ScriptInstance& aScript : gScripts)
 			{
-				const std::string aTabName = Sexy::PathToU8(gScriptPath.stem());
-				if (ImGui::BeginTabItem(aTabName.c_str()))
-				{
-					if (!CallLuaFunction(gLua, "on_imgui", false))
-						gScriptError = true;
-					ImGui::EndTabItem();
-				}
+				std::string aTabName = aScript.mName.empty()
+					? Sexy::PathToU8(aScript.mFolder.filename()) : aScript.mName;
+				if (!ImGui::BeginTabItem(aTabName.c_str()))
+					continue;
+				if (aScript.mError)
+					ImGui::TextUnformatted("Script error. Reload all scripts or edit the script.");
+				else if (aScript.mLua == nullptr)
+					ImGui::TextUnformatted("Script is not loaded.");
+				else
+					DrawScriptUi(aScript);
+				ImGui::EndTabItem();
 			}
 			ImGui::EndTabBar();
 		}
@@ -802,30 +1050,27 @@ namespace PvzpLuaScriptHost
 {
 	void Initialize()
 	{
-		if (gScriptPath.empty() == false)
+		if (!gScriptDirectory.empty())
 			return;
 		if (GetApp() == nullptr)
 			return;
 
 		gScriptDirectory = Sexy::PathFromU8(Sexy::GetAppDataPath("scripts"));
-		gScriptPath = gScriptDirectory / "autoplay.lua";
 		std::error_code anError;
 		std::filesystem::create_directories(gScriptDirectory, anError);
 		PvzpLogLn("[lua] scripts directory: {}", Sexy::PathToU8(gScriptDirectory));
-		PvzpLogLn("[lua] script file: {}", Sexy::PathToU8(gScriptPath));
 		PvzpImGuiHost::Initialize();
 		if (!PvzpImGuiHost::IsInitialized())
-			PvzpLogLn("[lua] ImGui initialization failed; on_imgui is disabled");
-
-		CheckReload(true);
+			PvzpLogLn("[lua] ImGui initialization failed; the manager cannot draw");
+		ReloadAllScripts();
 	}
 
 	void Tick()
 	{
 		if (!gVmEnabled)
 		{
-			// Keep the host's ImGui frame alive with an empty draw list so a
-			// previously submitted Lua manager window disappears immediately.
+			// Keep the host's ImGui frame alive with an empty draw list so the
+			// manager window disappears immediately when the VM is turned off.
 			if (PvzpImGuiHost::IsInitialized())
 			{
 				PvzpImGuiHost::NewFrame();
@@ -845,12 +1090,10 @@ namespace PvzpLuaScriptHost
 	void Shutdown()
 	{
 		gShuttingDown = true;
-		if (gLua != nullptr)
-		{
-			UnloadLuaState(gLua);
-			gLua = nullptr;
-		}
-		gScriptError = false;
+		for (ScriptInstance& aScript : gScripts)
+			CloseScriptState(aScript);
+		gScripts.clear();
+		gScriptsUnloaded = false;
 		PvzpImGuiHost::Shutdown();
 	}
 
@@ -865,27 +1108,22 @@ namespace PvzpLuaScriptHost
 			return;
 
 		gVmEnabled = theEnabled;
-		gReloadRequested = false;
 		gReloadCheckScheduled = true;
-		gScriptStampValid = false;
-		gScriptError = false;
-		gNextTickMs = 0;
-		gLastTickMs = 0;
-		gScriptsUnloaded = false;
+		gNextReloadCheckMs = 0;
 
 		if (!theEnabled)
 		{
-			if (gLua != nullptr)
-			{
-				UnloadLuaState(gLua);
-				gLua = nullptr;
-			}
+			for (ScriptInstance& aScript : gScripts)
+				CloseScriptState(aScript);
+			gScripts.clear();
+			gScriptsUnloaded = false;
 			PvzpLogLn("[lua] VM disabled");
 			return;
 		}
 
+		gScriptsUnloaded = false;
 		PvzpLogLn("[lua] VM enabled");
-		CheckReload(true);
+		ReloadAllScripts();
 	}
 
 	void UnloadAllScripts()
@@ -893,16 +1131,11 @@ namespace PvzpLuaScriptHost
 		if (!gVmEnabled || gScriptsUnloaded)
 			return;
 
-		if (gLua != nullptr)
-		{
-			UnloadLuaState(gLua);
-			gLua = nullptr;
-		}
+		for (ScriptInstance& aScript : gScripts)
+			CloseScriptState(aScript);
+		gScripts.clear();
 		gScriptsUnloaded = true;
-		gScriptError = false;
-		gReloadRequested = false;
-		gNextTickMs = 0;
-		gLastTickMs = 0;
+		gReloadCheckScheduled = false;
 		PvzpLogLn("[lua] all scripts unloaded");
 	}
 
@@ -911,13 +1144,13 @@ namespace PvzpLuaScriptHost
 		if (!gVmEnabled)
 			return;
 
+		for (ScriptInstance& aScript : gScripts)
+			CloseScriptState(aScript);
+		gScripts.clear();
 		gScriptsUnloaded = false;
-		gScriptStampValid = false;
-		gScriptError = false;
-		gReloadRequested = false;
-		gNextTickMs = 0;
-		gLastTickMs = 0;
+		gReloadCheckScheduled = false;
+		gNextReloadCheckMs = NowMs() + kScriptReloadCheckMs;
 		PvzpLogLn("[lua] reloading all scripts");
-		CheckReload(true);
+		RefreshScripts(true);
 	}
 }
