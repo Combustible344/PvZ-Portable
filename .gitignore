@@ -458,4 +458,5 @@ build-*/
 *.dmo
 
 # Third-party build sources
+# Vendored third-party sources: restore locally according to docs/THIRD_PARTY.md
 /third_party/
