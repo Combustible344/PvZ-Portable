@@ -5,15 +5,22 @@
 #include "SexyAppFramework/graphics/MemoryImage.h"
 #include "SexyAppFramework/graphics/TriVertex.h"
 #include "SexyAppFramework/widget/WidgetManager.h"
+#include "FileSystem.h"
+#include "PvzpLib/PvzpLog.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <format>
+#include <fstream>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace
@@ -22,6 +29,42 @@ namespace
 	bool gFrameActive = false;
 	std::unique_ptr<Sexy::MemoryImage> gFontAtlasTexture;
 	uint64_t gLastFrameMs = 0;
+	std::ofstream gTraceFile;
+	bool gTraceDragging = false;
+	uint64_t gTraceUntilMs = 0;
+	uint64_t gTraceFrameIndex = 0;
+
+	uint64_t NowMs();
+
+	void OpenTraceFile()
+	{
+		const std::string aPath = Sexy::GetAppDataPath("imgui_drag_trace.log");
+		gTraceFile.open(Sexy::PathFromU8(aPath), std::ios::binary | std::ios::trunc);
+		if (!gTraceFile)
+		{
+			PvzpLogLn("[imgui-trace] could not open {}", aPath);
+			return;
+		}
+		std::string aBackend = "auto";
+		if (const char* aValue = std::getenv("PVZP_RENDER_BACKEND"); aValue != nullptr)
+			aBackend = aValue;
+		gTraceFile << "# imgui drag trace, steady-clock ms; backend env=" << aBackend << '\n';
+		gTraceFile << "# t event/pre/post/render; input coordinates are ImGui logical pixels\n";
+		gTraceFile << "# start t=" << NowMs() << '\n';
+		gTraceFile.flush();
+		PvzpLogLn("[imgui-trace] writing {}", aPath);
+	}
+
+	void TraceLine(std::string_view theLine)
+	{
+		if (gTraceFile)
+			gTraceFile << theLine << '\n';
+	}
+
+	bool TraceActive()
+	{
+		return gTraceDragging || (gTraceUntilMs != 0 && NowMs() <= gTraceUntilMs);
+	}
 
 	uint64_t NowMs()
 	{
@@ -255,6 +298,7 @@ namespace PvzpImGuiHost
 
 		IMGUI_CHECKVERSION();
 		ImGui::CreateContext();
+		OpenTraceFile();
 		ImGuiIO& io = ImGui::GetIO();
 		// The OS can queue several mouse-move messages between two game frames.
 		// Process the latest mouse state in the current frame instead of
@@ -282,6 +326,11 @@ namespace PvzpImGuiHost
 	{
 		if (!gInitialized)
 			return;
+		if (gTraceFile)
+		{
+			gTraceFile.flush();
+			gTraceFile.close();
+		}
 		ImGui::DestroyContext();
 		gInitialized = false;
 		gFrameActive = false;
@@ -300,11 +349,40 @@ namespace PvzpImGuiHost
 
 		const uint64_t aNow = NowMs();
 		ImGuiIO& io = ImGui::GetIO();
+		const bool aTrace = TraceActive();
+		if (aTrace)
+		{
+			const ImGuiContext& aContext = *ImGui::GetCurrentContext();
+			TraceLine(std::format("pre  t={} n={} queue={} mousePrev=({:.2f},{:.2f}) mouseDown={} capture={}",
+				aNow, gTraceFrameIndex, aContext.InputEventsQueue.Size,
+				io.MousePos.x, io.MousePos.y, io.MouseDown[0], io.WantCaptureMouse));
+		}
 		io.DisplaySize = GetDisplaySize();
 		io.DeltaTime = gLastFrameMs == 0 ? 1.0f / 60.0f : std::clamp(static_cast<float>(aNow - gLastFrameMs) / 1000.0f, 0.001f, 0.25f);
 		gLastFrameMs = aNow;
 		ImGui::NewFrame();
 		gFrameActive = true;
+		if (aTrace)
+		{
+			const ImGuiContext& aContext = *ImGui::GetCurrentContext();
+			if (aContext.MovingWindow != nullptr)
+			{
+				const ImVec2 aWindowPos = aContext.MovingWindow->Pos;
+				const ImVec2 aResidual(aWindowPos.x + aContext.ActiveIdClickOffset.x - io.MousePos.x,
+					aWindowPos.y + aContext.ActiveIdClickOffset.y - io.MousePos.y);
+				TraceLine(std::format("post t={} n={} mouse=({:.2f},{:.2f}) prev=({:.2f},{:.2f}) delta=({:.2f},{:.2f}) dt={:.2f}ms moving=1 win=({:.2f},{:.2f}) clickOffset=({:.2f},{:.2f}) residual=({:.2f},{:.2f})",
+					aNow, gTraceFrameIndex, io.MousePos.x, io.MousePos.y, io.MousePosPrev.x, io.MousePosPrev.y,
+					io.MouseDelta.x, io.MouseDelta.y, io.DeltaTime * 1000.0f, aWindowPos.x, aWindowPos.y,
+					aContext.ActiveIdClickOffset.x, aContext.ActiveIdClickOffset.y, aResidual.x, aResidual.y));
+			}
+			else
+			{
+				TraceLine(std::format("post t={} n={} mouse=({:.2f},{:.2f}) prev=({:.2f},{:.2f}) delta=({:.2f},{:.2f}) dt={:.2f}ms moving=0",
+					aNow, gTraceFrameIndex, io.MousePos.x, io.MousePos.y, io.MousePosPrev.x, io.MousePosPrev.y,
+					io.MouseDelta.x, io.MouseDelta.y, io.DeltaTime * 1000.0f));
+			}
+			++gTraceFrameIndex;
+		}
 	}
 
 	void Render()
@@ -313,6 +391,15 @@ namespace PvzpImGuiHost
 			return;
 		ImGui::Render();
 		gFrameActive = false;
+		if (TraceActive())
+		{
+			const ImGuiContext& aContext = *ImGui::GetCurrentContext();
+			if (aContext.MovingWindow != nullptr)
+				TraceLine(std::format("rend t={} win=({:.2f},{:.2f}) mouse=({:.2f},{:.2f})",
+					NowMs(), aContext.MovingWindow->Pos.x, aContext.MovingWindow->Pos.y,
+					ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y));
+			gTraceFile.flush();
+		}
 	}
 
 	void RenderOverlay(Sexy::Graphics& theGraphics)
@@ -339,24 +426,53 @@ namespace PvzpImGuiHost
 	void OnMouseMove(float theX, float theY)
 	{
 		if (gInitialized)
+		{
 			ImGui::GetIO().AddMousePosEvent(theX, theY);
+			if (TraceActive())
+				TraceLine(std::format("evt  t={} move=({:.1f},{:.1f}) queue={} capture={}",
+					NowMs(), theX, theY, ImGui::GetCurrentContext()->InputEventsQueue.Size, ImGui::GetIO().WantCaptureMouse));
+		}
 	}
 
 	void OnMouseButton(int theButton, bool theDown)
 	{
 		if (gInitialized)
+		{
+			ImGuiIO& io = ImGui::GetIO();
+			if (theButton == 0)
+			{
+				if (theDown)
+					gTraceDragging = true;
+				else if (!theDown && gTraceDragging)
+				{
+					gTraceDragging = false;
+					gTraceUntilMs = NowMs() + 300;
+				}
+			}
 			ImGui::GetIO().AddMouseButtonEvent(theButton, theDown);
+			if (TraceActive())
+				TraceLine(std::format("evt  t={} button={} down={} queue={} capture={}",
+					NowMs(), theButton, theDown, ImGui::GetCurrentContext()->InputEventsQueue.Size, io.WantCaptureMouse));
+		}
 	}
 
 	void OnMouseWheel(float theDelta)
 	{
 		if (gInitialized)
+		{
 			ImGui::GetIO().AddMouseWheelEvent(0.0f, theDelta / 120.0f);
+			if (TraceActive())
+				TraceLine(std::format("evt  t={} wheel={}", NowMs(), theDelta));
+		}
 	}
 
 	void OnMouseLeave()
 	{
 		if (gInitialized)
+		{
 			ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+			if (TraceActive())
+				TraceLine(std::format("evt  t={} mouseLeave", NowMs()));
+		}
 	}
 }
