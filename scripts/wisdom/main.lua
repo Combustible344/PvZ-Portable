@@ -1,30 +1,25 @@
 -- LLM-generated wisdom for the Tree of Wisdom.
--- The script pre-generates short aphorisms through an OpenAI-compatible API
--- and swaps the speech-bubble text only while the tree is talking.
+-- Exactly one request is made for each new tree speech.
 
 local state = {
     enabled = true,
     logs = {},
-    warned = {},
     url = "https://api.openai.com/v1",
     model = "",
     api_key = "",
-    quotes = {},
     pending = false,
     request_serial = 0,
-    next_request_at = 0,
-    force_request = false,
+    pending_talk_index = nil,
     was_speaking = false,
     last_talk_index = nil,
     awaiting_live = false,
     override_active = false,
+    hold_active = false,
     tree_mode = false,
     tree_size = 0,
     tree_speaking = false,
 }
 
-local BATCH_LINES = 8
-local POOL_LOW = 3
 local MAX_QUOTE_LENGTH = 140
 
 local function log(fmt, ...)
@@ -86,62 +81,6 @@ local function save_config()
     aFile:write('url=' .. state.url .. '\n')
     aFile:write('model=' .. state.model .. '\n')
     aFile:write('api_key=' .. state.api_key .. '\n')
-    aFile:close()
-end
-
-local function valid_quote(aLine)
-    aLine = trim(aLine)
-    aLine = aLine:gsub('^%s*%d+[%.%)]%s*', '')
-    aLine = aLine:gsub('^%s*[%-%*]%s*', '')
-    aLine = trim(aLine)
-    if (#aLine >= 2) and ((aLine:sub(1, 1) == '"' and aLine:sub(-1) == '"')
-        or (aLine:sub(1, 1) == "'" and aLine:sub(-1) == "'")) then
-        aLine = aLine:sub(2, -2)
-        aLine = trim(aLine)
-    end
-    if #aLine < 24 or #aLine > MAX_QUOTE_LENGTH then
-        return nil
-    end
-    if aLine:find('[\128-\255]') then
-        return nil
-    end
-    if aLine:find('^```') or aLine:lower():find('^here') or aLine:find('^%s*%[') then
-        return nil
-    end
-    return aLine
-end
-
-local function quote_known(aQuote)
-    for _, aKnown in ipairs(state.quotes) do
-        if aKnown == aQuote then
-            return true
-        end
-    end
-    return false
-end
-
-local function load_quotes()
-    local aFile = io.open(pvz.script_dir .. '/wisdom_quotes.txt', 'r')
-    if aFile == nil then
-        return
-    end
-    for aLine in aFile:lines() do
-        local aQuote = valid_quote(aLine:gsub('\r$', ''))
-        if aQuote ~= nil and not quote_known(aQuote) then
-            state.quotes[#state.quotes + 1] = aQuote
-        end
-    end
-    aFile:close()
-end
-
-local function save_quotes()
-    local aFile = io.open(pvz.script_dir .. '/wisdom_quotes.txt', 'w')
-    if aFile == nil then
-        return
-    end
-    for _, aQuote in ipairs(state.quotes) do
-        aFile:write(aQuote .. '\n')
-    end
     aFile:close()
 end
 
@@ -306,7 +245,7 @@ You are the voice of the Tree of Wisdom. The old tree has stopped giving gamepla
 ]]
 
 local USER_PROMPT = [[
-Write 8 brand-new, standalone aphorisms for the Tree of Wisdom. Each must be 45-110 characters, plain ASCII, and sound like a thought the tree arrived at slowly rather than a fortune cookie. Vary the themes within the batch and make each one specific and memorable. Return only the eight lines, one per line, with no numbering, no bullet points, no quotation marks, and no extra commentary.
+Write one brand-new, standalone aphorism for the Tree of Wisdom. It must be 45-110 characters, plain ASCII, and sound like a thought the tree arrived at slowly rather than a fortune cookie. Make it specific, humane, unsentimental and memorable. No cliche, no slogan, no command beginning with Always or Never, no game or zombie reference, no attribution, no quotation marks, no numbering. Return only that one line and nothing else.
 ]]
 
 local function endpoint()
@@ -324,53 +263,46 @@ local function build_request_body()
         .. '}],"stream":false,"temperature":0.9}'
 end
 
-local function take_quote()
-    if #state.quotes == 0 then
+local function valid_quote(aLine)
+    aLine = trim(aLine)
+    aLine = aLine:gsub('^%s*%d+[%.%)]%s*', '')
+    aLine = aLine:gsub('^%s*[%-%*]%s*', '')
+    aLine = trim(aLine)
+    if (#aLine >= 2) and ((aLine:sub(1, 1) == '"' and aLine:sub(-1) == '"')
+        or (aLine:sub(1, 1) == "'" and aLine:sub(-1) == "'")) then
+        aLine = aLine:sub(2, -2)
+        aLine = trim(aLine)
+    end
+    if #aLine < 24 or #aLine > MAX_QUOTE_LENGTH then
         return nil
     end
-    local aQuote = table.remove(state.quotes, 1)
-    save_quotes()
-    return aQuote
+    if aLine:find('[\128-\255]') then
+        return nil
+    end
+    if aLine:find('^```') or aLine:lower():find('^here') or aLine:find('^%s*%[') then
+        return nil
+    end
+    return aLine
 end
 
-local function use_quote_now(aQuote)
-    pvz.set_tree_wisdom_text(aQuote)
-    state.override_active = true
-    state.awaiting_live = false
-    log("SAY %s", aQuote)
-end
-
-local function parse_quotes(aContent)
-    local aQuotes = {}
+local function parse_quote(aContent)
     for aLine in aContent:gmatch('[^\r\n]+') do
         local aClean = valid_quote(aLine)
-        if aClean ~= nil and not quote_known(aClean) then
-            local aDuplicate = false
-            for _, aExisting in ipairs(aQuotes) do
-                if aExisting == aClean then
-                    aDuplicate = true
-                    break
-                end
-            end
-            if not aDuplicate then
-                aQuotes[#aQuotes + 1] = aClean
-            end
+        if aClean ~= nil then
+            return aClean
         end
     end
-    return aQuotes
+    return nil
 end
 
-local function request_wisdom(aNow)
+local function request_wisdom()
     if state.url == '' or state.model == '' then
-        state.next_request_at = aNow + 150
-        if not state.warned.config then
-            state.warned.config = true
-            log("Need Base URL + Model")
-        end
-        return
+        log("Need Base URL + Model")
+        return false
     end
     if pvz.http_busy() then
-        return
+        log("FAIL request: HTTP busy")
+        return false
     end
     local aHeaders = { ["Content-Type"] = "application/json" }
     if state.api_key ~= '' then
@@ -378,76 +310,87 @@ local function request_wisdom(aNow)
     end
     local aOk, anError = pvz.http_start('POST', endpoint(), build_request_body(), aHeaders)
     if not aOk then
-        state.next_request_at = aNow + 150
         log("FAIL request: %s", short_text(anError, 100))
-        return
+        return false
     end
     state.pending = true
-    state.force_request = false
     state.request_serial = state.request_serial + 1
+    state.pending_talk_index = state.last_talk_index
     log("REQ #%d", state.request_serial)
+    return true
 end
 
-local function handle_http_result(aResult, aNow)
+local function release_wait()
+    if state.hold_active then
+        pvz.set_tree_wisdom_hold(false)
+        state.hold_active = false
+    end
+    if state.override_active then
+        pvz.set_tree_wisdom_text(nil)
+        state.override_active = false
+    end
+    state.awaiting_live = false
+end
+
+local function clear_live()
+    release_wait()
+    state.was_speaking = false
+    state.last_talk_index = nil
+end
+
+local function finish_without_quote()
+    release_wait()
+    log("RESTORED original text")
+    state.pending_talk_index = nil
+end
+
+local function handle_http_result(aResult)
     state.pending = false
-    if not aResult.ok then
-        local aDetail = short_text(aResult.error ~= '' and aResult.error or aResult.body, 100)
-        if aDetail ~= '' then
-            log("FAIL HTTP %s: %s", tostring(aResult.status), aDetail)
-        else
-            log("FAIL HTTP %s", tostring(aResult.status))
+    if not state.enabled or not state.awaiting_live
+        or state.pending_talk_index ~= state.last_talk_index then
+        if state.hold_active or state.override_active then
+            release_wait()
         end
-        state.next_request_at = aNow + 150
+        return
+    end
+    if not aResult.ok then
+        log("FAIL HTTP %s: %s", tostring(aResult.status),
+            short_text(aResult.error ~= '' and aResult.error or aResult.body, 100))
+        finish_without_quote()
         return
     end
     local aContent, aDecodeError = decode_llm_content(aResult.body)
     if aContent == nil then
         log("FAIL response: %s", short_text(aDecodeError, 100))
-        state.next_request_at = aNow + 150
+        finish_without_quote()
         return
     end
-    local aQuotes = parse_quotes(aContent)
-    if #aQuotes == 0 then
-        log("FAIL quotes: none usable")
-        state.next_request_at = aNow + 150
+    local aQuote = parse_quote(aContent)
+    if aQuote == nil then
+        log("FAIL response: no usable English line")
+        finish_without_quote()
         return
     end
-    for _, aQuote in ipairs(aQuotes) do
-        if not quote_known(aQuote) then
-            state.quotes[#state.quotes + 1] = aQuote
-        end
-    end
-    save_quotes()
-    log("GOT %d quotes (pool %d)", #aQuotes, #state.quotes)
-    if state.enabled and state.awaiting_live then
-        local aChallenge = pvz.board() and pvz.board().challenge
-        if aChallenge ~= nil and aChallenge.tree_speaking then
-            local aQuote = take_quote()
-            if aQuote ~= nil then
-                use_quote_now(aQuote)
-            end
-        end
-    end
-end
-
-local function clear_override()
-    if state.override_active or state.was_speaking then
-        pvz.set_tree_wisdom_text(nil)
-    end
-    state.override_active = false
-    state.was_speaking = false
-    state.last_talk_index = nil
+    pvz.set_tree_wisdom_text(aQuote)
+    pvz.set_tree_wisdom_hold(false)
+    state.hold_active = false
     state.awaiting_live = false
+    state.override_active = true
+    state.pending_talk_index = nil
+    log("SAY %s", aQuote)
 end
 
 function on_load()
     load_config()
-    load_quotes()
-    log("loaded (%d cached)", #state.quotes)
+    log("loaded")
 end
 
 function on_unload()
-    pvz.set_tree_wisdom_text(nil)
+    clear_live()
+    if state.pending then
+        pvz.http_poll()
+        state.pending = false
+    end
 end
 
 function ui_layout()
@@ -455,8 +398,8 @@ function ui_layout()
     items[#items + 1] = { type = "text", text = "Tree of Wisdom - LLM oracle" }
     if state.tree_mode then
         items[#items + 1] = { type = "text", text = string.format(
-            "Tree size %d   speaking %s   pool %d   request %s",
-            state.tree_size, state.tree_speaking and "yes" or "no", #state.quotes,
+            "Tree size %d   speaking %s   request %s",
+            state.tree_size, state.tree_speaking and "yes" or "no",
             state.pending and "pending" or "idle") }
     else
         items[#items + 1] = { type = "text", text = "Enter Tree of Wisdom mode to hear it." }
@@ -467,8 +410,6 @@ function ui_layout()
     items[#items + 1] = { type = "input", id = "llm_model", label = "Model", value = state.model }
     items[#items + 1] = { type = "input", id = "llm_api_key", label = "API key", value = state.api_key, password = true }
     items[#items + 1] = { type = "checkbox", id = "enabled", label = "Wisdom enabled", value = state.enabled }
-    items[#items + 1] = { type = "button", id = "generate_now", label = "Generate now" }
-    items[#items + 1] = { type = "button", id = "clear_quotes", label = "Clear quotes" }
     items[#items + 1] = { type = "separator" }
     items[#items + 1] = { type = "log", id = "wisdom_log", lines = state.logs }
     return items
@@ -477,45 +418,25 @@ end
 function on_ui_event(id, value)
     if id == "enabled" then
         state.enabled = value == true
-        state.next_request_at = 0
-        state.warned.config = nil
-        if not state.enabled then
-            clear_override()
-        end
+        clear_live()
         log("wisdom %s", state.enabled and "enabled" or "disabled")
     elseif id == "llm_url" then
         state.url = value
-        state.warned.config = nil
         save_config()
     elseif id == "llm_model" then
         state.model = value
-        state.warned.config = nil
         save_config()
     elseif id == "llm_api_key" then
         state.api_key = value
-        state.warned.config = nil
         save_config()
-    elseif id == "generate_now" then
-        state.force_request = true
-        state.next_request_at = 0
-        log("generate requested")
-    elseif id == "clear_quotes" then
-        state.quotes = {}
-        save_quotes()
-        log("quotes cleared")
     end
 end
 
 function on_tick()
-    local aNow = (pvz.app() or {}).app_counter or 0
     if state.pending then
         local aResult = pvz.http_poll()
         if aResult ~= nil then
-            if state.enabled then
-                handle_http_result(aResult, aNow)
-            else
-                state.pending = false
-            end
+            handle_http_result(aResult)
         end
     end
 
@@ -526,7 +447,9 @@ function on_tick()
     state.tree_speaking = state.tree_mode and aChallenge.tree_speaking == true
 
     if not state.enabled or not state.tree_mode then
-        clear_override()
+        if state.was_speaking or state.awaiting_live or state.override_active or state.hold_active then
+            clear_live()
+        end
         return
     end
 
@@ -534,26 +457,21 @@ function on_tick()
         local aNewSpeech = not state.was_speaking
             or state.last_talk_index ~= aChallenge.tree_talk_index
         if aNewSpeech then
+            if state.pending then
+                return
+            end
             state.was_speaking = true
             state.last_talk_index = aChallenge.tree_talk_index
-            local aQuote = take_quote()
-            if aQuote ~= nil then
-                use_quote_now(aQuote)
-            else
-                pvz.set_tree_wisdom_text('...')
-                state.override_active = true
-                state.awaiting_live = true
+            state.awaiting_live = true
+            pvz.set_tree_wisdom_text('...')
+            state.override_active = true
+            pvz.set_tree_wisdom_hold(true)
+            state.hold_active = true
+            if not request_wisdom() then
+                finish_without_quote()
             end
         end
-    else
-        if state.was_speaking or state.override_active then
-            clear_override()
-        end
-    end
-
-    if not state.pending and not pvz.http_busy()
-        and (state.force_request or #state.quotes < POOL_LOW)
-        and aNow >= (state.next_request_at or 0) then
-        request_wisdom(aNow)
+    elseif state.was_speaking or state.awaiting_live or state.override_active or state.hold_active then
+        clear_live()
     end
 end
