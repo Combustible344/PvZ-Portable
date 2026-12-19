@@ -65,6 +65,9 @@ Indices are zero-based, matching the game's slot and grid indices.
 - `pvz.can_plant(seed_type, col, row)` → `true` or `false, reason`
 - `pvz.use_seed(slot, col, row)` → `true` or `false, reason`
 - `pvz.collect_drops()` → `true` or `false, reason`
+- `pvz.chooser()` → `need`, `chosen`, `busy`, `seeds` (`seed`, `selected`)
+- `pvz.pick_seed(seed_type, selected)`, `pvz.start_level()`
+- `pvz.shovel(col, row)`, `pvz.pause(paused)`
 - `pvz.reload()` → requests a reload after the current callback
 - `pvz.log(...)`, `print(...)` → the game log prefixed with `[lua]`
 
