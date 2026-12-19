@@ -1278,7 +1278,7 @@ namespace
 		lua_pop(theLua, 1);
 
 		lua_newtable(theLua);
-		lua_pushinteger(theLua, 7);
+		lua_pushinteger(theLua, 8);
 		lua_setfield(theLua, -2, "api_version");
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");

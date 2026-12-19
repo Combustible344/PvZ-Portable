@@ -47,7 +47,7 @@ recreates the VM and reloads every script. The switch is persisted in
 
 Indices are zero-based, matching the game's slot and grid indices.
 
-- `pvz.api_version`: host API version (`7`). Scripts should check this before
+- `pvz.api_version`: host API version (`8`). Scripts should check this before
   relying on newer fields.
 - `pvz.app()`: `phase` (`chooser`, `dialog`, `playing`, `ended`, or `other`),
   `game_scene`, `game_mode`, `board_available`, `choosing_seeds`,
@@ -177,7 +177,7 @@ Current event types and their integer fields:
 
 | event | a | b | c | d |
 | --- | --- | --- | --- | --- |
-| `tree_wisdom_speech` | talk index | tree size | - | - |
+| `tree_wisdom_speech` | talk index | tree size | source: 0=babble, 1=post-feed wisdom, 2=repeat | - |
 | `level_start` | level | game mode | - | - |
 | `wave_start` | current wave index | num waves | - | - |
 | `plant_added` | seed type | col | row | plant id |
@@ -186,7 +186,7 @@ Current event types and their integer fields:
 | `dialog_opened` | dialog id | is modal (1/0) | - | - |
 | `dialog_closed` | dialog id | - | - | - |
 
-### Tree of Wisdom API (API v7)
+### Tree of Wisdom API (API v8)
 
 `pvz.board().challenge` additionally exposes `tree_mode`, `tree_speaking`,
 `tree_talk_index`, and `tree_size`. `pvz.set_tree_wisdom_text(text)` sets a
@@ -199,8 +199,10 @@ The host queues `tree_wisdom_speech` directly from `TreeOfWisdomBabble`,
 `TreeOfWisdomGiveWisdom`, and `TreeOfWisdomSayRepeat`, so scripts subscribe to
 the same generic event bus as every other event; no `on_tick` state comparison
 is needed for triggering. [`scripts/wisdom`](../scripts/wisdom/main.lua) uses
-`pvz.on("tree_wisdom_speech", ...)`: each event triggers exactly one request
-for one original English aphorism through `pvz.http_start`. While waiting, the
+`pvz.on("tree_wisdom_speech", ...)`: it reacts only to `source == 1`
+(`TreeOfWisdomGiveWisdom`, the post-feeding wisdom), so one feeding triggers
+exactly one request for one original English aphorism through
+`pvz.http_start`; autonomous babble and repeat use vanilla text. While waiting, the
 bubble shows `...` and its countdown is held; on the response the script sets
 the generated text, releases the hold, and restores the vanilla text when the
 speech ends, the script is disabled, or the script is unloaded. There is no
