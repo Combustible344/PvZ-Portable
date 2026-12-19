@@ -358,6 +358,15 @@ namespace
 			SetTableInteger(theLua, "grid_y", aChallenge->mChallengeGridY);
 			SetTableInteger(theLua, "scary_potter_pots", aChallenge->mScaryPotterPots);
 			SetTableInteger(theLua, "rain_counter", aChallenge->mRainCounter);
+			SetTableInteger(theLua, "tree_talk_index", aChallenge->mTreeOfWisdomTalkIndex);
+			SetTableInteger(theLua, "tree_size",
+				aBoard->mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM
+					? aChallenge->TreeOfWisdomGetSize() : 0);
+			SetTableBool(theLua, "tree_mode",
+				aBoard->mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM);
+			SetTableBool(theLua, "tree_speaking",
+				aChallenge->mChallengeState == STATECHALLENGE_TREE_GIVE_WISDOM
+				|| aChallenge->mChallengeState == STATECHALLENGE_TREE_BABBLING);
 			lua_setfield(theLua, -2, "challenge");
 		}
 		return 1;
@@ -776,6 +785,25 @@ namespace
 		return PushResult(theLua, nullptr);
 	}
 
+	int LuaSetTreeWisdomText(lua_State* theLua)
+	{
+		Board* aBoard = GetBoard();
+		Challenge* aChallenge = aBoard != nullptr ? aBoard->mChallenge.get() : nullptr;
+		if (aChallenge == nullptr)
+			return PushResult(theLua, "no challenge");
+		if (lua_isnoneornil(theLua, 1))
+		{
+			aChallenge->mTreeOfWisdomOverrideText.clear();
+			return PushResult(theLua, nullptr);
+		}
+		size_t aLength = 0;
+		const char* aText = luaL_checklstring(theLua, 1, &aLength);
+		if (aLength > 1024)
+			return PushResult(theLua, "wisdom text too long");
+		aChallenge->mTreeOfWisdomOverrideText.assign(aText, aLength);
+		return PushResult(theLua, nullptr);
+	}
+
 	int LuaCanPlant(lua_State* theLua)
 	{
 		const lua_Integer aSeedType = luaL_checkinteger(theLua, 1);
@@ -1176,7 +1204,7 @@ namespace
 		lua_pop(theLua, 1);
 
 		lua_newtable(theLua);
-		lua_pushinteger(theLua, 3);
+		lua_pushinteger(theLua, 4);
 		lua_setfield(theLua, -2, "api_version");
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");
@@ -1200,6 +1228,7 @@ namespace
 			{ "coins", &LuaGetCoins },
 			{ "dialogs", &LuaGetDialogs },
 			{ "press_dialog_button", &LuaPressDialogButton },
+			{ "set_tree_wisdom_text", &LuaSetTreeWisdomText },
 			{ "use_seed", &LuaUseSeed },
 			{ "can_plant", &LuaCanPlant },
 			{ "collect_drops", &LuaCollectDrops },

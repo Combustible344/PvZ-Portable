@@ -91,6 +91,7 @@ public:
 	int32_t                 mScaryPotterPots;
 	int32_t                 mRainCounter;
 	int32_t                 mTreeOfWisdomTalkIndex;
+	std::string             mTreeOfWisdomOverrideText;
 
 public:
 	Challenge();
