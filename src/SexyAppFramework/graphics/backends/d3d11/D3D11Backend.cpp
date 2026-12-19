@@ -36,7 +36,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -278,7 +277,6 @@ struct D3D11Backend::Impl
 	int swapchainHeight = 0;
 	D3D_FEATURE_LEVEL featureLevel = D3D_FEATURE_LEVEL_10_0;
 	bool initialized = false;
-	UINT presentSyncInterval = 1;
 
 	int currentBlend = -1;
 	int currentTopology = -1;
@@ -487,9 +485,6 @@ bool D3D11Backend::Init()
 	Impl& s = *mImpl;
 	if (s.initialized)
 		return true;
-	if (const char* aVsync = std::getenv("PVZP_D3D11_VSYNC"); aVsync != nullptr)
-		s.presentSyncInterval = (std::strcmp(aVsync, "0") == 0 || std::strcmp(aVsync, "off") == 0
-			|| std::strcmp(aVsync, "false") == 0) ? 0 : 1;
 	if (mApp == nullptr || GetPlatform() == nullptr || !GetPlatform()->HasWindow())
 	{
 		LogErrorLn("D3D11: no platform window available");
@@ -763,8 +758,6 @@ bool D3D11Backend::Init()
 
 	LogInfoLn("D3D11 renderer initialized: {} (max texture {}px, pixel formats 0x{:x})",
 		s.backendName, s.maxTextureSize, s.supportedPixelFormats);
-	LogInfoLn("D3D11 present sync interval={} (VSync {})", s.presentSyncInterval,
-		s.presentSyncInterval == 0 ? "off" : "on");
 	return true;
 }
 
@@ -1106,7 +1099,7 @@ void D3D11Backend::Present()
 
 	s.EnsureSwapchainSize();
 
-	const HRESULT aResult = s.swapChain->Present(s.presentSyncInterval, 0);
+	const HRESULT aResult = s.swapChain->Present(1, 0);
 	if (FAILED(aResult))
 	{
 		LogErrorLn("D3D11: swapchain Present failed (0x{:08x})", (unsigned)aResult);
