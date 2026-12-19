@@ -694,8 +694,6 @@ GameButton* AlmanacDialog::GetGamepadPageButton(int theIndex)
 		return mPlantButton.get();
 	if (theIndex == 1)
 		return mZombieButton.get();
-	if (theIndex == 2)
-		return mCloseButton.get();
 	return nullptr;
 }
 
@@ -707,11 +705,11 @@ bool AlmanacDialog::IsGamepadPageButtonAvailable(int theIndex)
 
 void AlmanacDialog::StepGamepadPageFocus(int theDelta)
 {
-	for (int i = 1; i <= 3; ++i)
+	for (int i = 1; i <= 2; ++i)
 	{
-		int aIndex = (mGamepadPageFocus + theDelta * i) % 3;
+		int aIndex = (mGamepadPageFocus + theDelta * i) % 2;
 		if (aIndex < 0)
-			aIndex += 3;
+			aIndex += 2;
 		if (IsGamepadPageButtonAvailable(aIndex))
 		{
 			mGamepadPageFocus = aIndex;
@@ -733,11 +731,6 @@ void AlmanacDialog::ActivateGamepadPageFocus()
 	{
 		mApp->PlaySample(SOUND_GRAVEBUTTON);
 		SetPage(AlmanacPage::ALMANAC_PAGE_ZOMBIES);
-	}
-	else
-	{
-		mApp->PlaySample(SOUND_TAP);
-		mApp->KillAlmanacDialog();
 	}
 }
 
@@ -863,7 +856,7 @@ void AlmanacDialog::UpdateGamepad(const Sexy::GamepadState* theState)
 
 	if (mOpenPage == AlmanacPage::ALMANAC_PAGE_INDEX && !IsGamepadPageButtonAvailable(mGamepadPageFocus))
 	{
-		for (int i = 0; i < 3; ++i)
+		for (int i = 0; i < 2; ++i)
 		{
 			if (IsGamepadPageButtonAvailable(i))
 			{
