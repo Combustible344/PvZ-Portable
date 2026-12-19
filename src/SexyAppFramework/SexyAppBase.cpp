@@ -617,11 +617,12 @@ bool SexyAppBase::KillDialog(int theDialogId, bool removeWidget, bool deleteWidg
 			mWidgetManager->RemoveBaseModal(aDialog);
 		}
 
-		if (deleteWidget)
+if (deleteWidget)
 		{
 			SafeDeleteWidget(aDialog);
 		}
 
+		PvzpLuaScriptHost::EmitEvent("dialog_closed", theDialogId);
 		return true;
 	}
 
@@ -668,11 +669,12 @@ void SexyAppBase::AddDialog(int theDialogId, Dialog* theDialog)
 	mDialogList.push_back(theDialog);
 
 	mWidgetManager->AddWidget(theDialog);
-	if (theDialog->IsModal())
+if (theDialog->IsModal())
 	{
 		mWidgetManager->AddBaseModal(theDialog);
 		ModalOpen();
 	}
+	PvzpLuaScriptHost::EmitEvent("dialog_opened", theDialog->mId, theDialog->mIsModal ? 1 : 0);
 }
 
 void SexyAppBase::AddDialog(Dialog* theDialog)

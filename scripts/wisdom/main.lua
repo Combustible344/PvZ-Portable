@@ -10,6 +10,7 @@ local state = {
     pending = false,
     request_serial = 0,
     pending_talk_index = nil,
+    speech_subscription = nil,
     awaiting_live = false,
     override_active = false,
     hold_active = false,
@@ -380,20 +381,9 @@ local function handle_http_result(aResult)
     log("SAY %s", aQuote)
 end
 
-function on_load()
-    load_config()
-    log("loaded")
-end
-
-function on_unload()
-    clear_live()
-    if state.pending then
-        pvz.http_poll()
-        state.pending = false
-    end
-end
-
-function on_tree_wisdom_speech(aTalkIndex, aTreeSize)
+local function on_tree_wisdom_speech(aEvent)
+    local aTalkIndex = aEvent.a
+    local aTreeSize = aEvent.b
     state.tree_mode = true
     state.tree_speaking = true
     state.tree_size = aTreeSize or state.tree_size
@@ -408,6 +398,24 @@ function on_tree_wisdom_speech(aTalkIndex, aTreeSize)
     state.hold_active = true
     if not request_wisdom() then
         finish_without_quote()
+    end
+end
+
+function on_load()
+    load_config()
+    state.speech_subscription = pvz.on('tree_wisdom_speech', on_tree_wisdom_speech)
+    log("loaded")
+end
+
+function on_unload()
+    if state.speech_subscription ~= nil then
+        pvz.off(state.speech_subscription)
+        state.speech_subscription = nil
+    end
+    clear_live()
+    if state.pending then
+        pvz.http_poll()
+        state.pending = false
     end
 end
 

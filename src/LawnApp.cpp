@@ -375,6 +375,7 @@ void LawnApp::StartPlaying()
 	KillSeedChooserScreen();
 	mBoard->StartLevel();
 	mGameScene = GameScenes::SCENE_PLAYING;
+	PvzpLuaScriptHost::EmitEvent("level_start", mBoard->mLevel, static_cast<int>(mGameMode));
 }
 
 bool LawnApp::SaveFileExists()

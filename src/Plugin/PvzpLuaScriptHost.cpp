@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -37,6 +38,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <unordered_map>
 #include <vector>
 
 void LoadImGuiBindings(lua_State* theLua);
@@ -69,6 +71,25 @@ namespace
 
 	std::vector<ScriptInstance> gScripts;
 	ScriptInstance* gCallingScript = nullptr;
+	struct EventSubscription
+	{
+		int64_t mId;
+		std::string mName;
+		int mFunctionRef;
+	};
+	std::unordered_map<lua_State*, std::vector<EventSubscription>> gEventSubscriptions;
+	int64_t gNextEventSubscriptionId = 1;
+	struct QueuedGameEvent
+	{
+		std::string mName;
+		int mA;
+		int mB;
+		int mC;
+		int mD;
+	};
+	std::deque<QueuedGameEvent> gEventQueue;
+	constexpr size_t kMaxQueuedGameEvents = 1024;
+	constexpr size_t kMaxEventSubscriptionsPerScript = 64;
 	bool gReloadCheckScheduled = true;
 	bool gShuttingDown = false;
 	bool gVmEnabled = true;
@@ -1174,6 +1195,49 @@ namespace
 		return 1;
 	}
 
+	int LuaOnEvent(lua_State* theLua)
+	{
+		size_t aLength = 0;
+		const char* aName = luaL_checklstring(theLua, 1, &aLength);
+		if (aLength == 0 || aLength > 64)
+		{
+			lua_pushnil(theLua);
+			lua_pushliteral(theLua, "invalid event name");
+			return 2;
+		}
+		luaL_checktype(theLua, 2, LUA_TFUNCTION);
+		std::vector<EventSubscription>& aSubscriptions = gEventSubscriptions[theLua];
+		if (aSubscriptions.size() >= kMaxEventSubscriptionsPerScript)
+		{
+			lua_pushnil(theLua);
+			lua_pushliteral(theLua, "too many event subscriptions");
+			return 2;
+		}
+		const int aRef = luaL_ref(theLua, LUA_REGISTRYINDEX);
+		const int64_t anId = gNextEventSubscriptionId++;
+		aSubscriptions.push_back({ anId, std::string(aName, aLength), aRef });
+		lua_pushinteger(theLua, static_cast<lua_Integer>(anId));
+		return 1;
+	}
+
+	int LuaOffEvent(lua_State* theLua)
+	{
+		const lua_Integer anId = luaL_checkinteger(theLua, 1);
+		auto anIt = gEventSubscriptions.find(theLua);
+		if (anIt == gEventSubscriptions.end())
+			return PushResult(theLua, "subscription not found");
+		std::vector<EventSubscription>& aSubscriptions = anIt->second;
+		for (auto aSubIt = aSubscriptions.begin(); aSubIt != aSubscriptions.end(); ++aSubIt)
+		{
+			if (aSubIt->mId != anId)
+				continue;
+			luaL_unref(theLua, LUA_REGISTRYINDEX, aSubIt->mFunctionRef);
+			aSubscriptions.erase(aSubIt);
+			return PushResult(theLua, nullptr);
+		}
+		return PushResult(theLua, "subscription not found");
+	}
+
 	int LuaRequestReload(lua_State* theLua)
 	{
 		if (gCallingScript != nullptr)
@@ -1214,7 +1278,7 @@ namespace
 		lua_pop(theLua, 1);
 
 		lua_newtable(theLua);
-		lua_pushinteger(theLua, 6);
+		lua_pushinteger(theLua, 7);
 		lua_setfield(theLua, -2, "api_version");
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");
@@ -1254,6 +1318,8 @@ namespace
 			{ "http_start", &LuaHttpStart },
 			{ "http_busy", &LuaHttpBusy },
 			{ "http_poll", &LuaHttpPoll },
+			{ "on", &LuaOnEvent },
+			{ "off", &LuaOffEvent },
 			{ "reload", &LuaRequestReload },
 			{ "log", &LuaLog },
 		};
@@ -1305,6 +1371,7 @@ namespace
 			return;
 		CallLuaFunction(theLua, "on_unload", false);
 		lua_close(theLua);
+		gEventSubscriptions.erase(theLua);
 	}
 
 		bool ReadTextFile(const std::filesystem::path& thePath, std::string& theText)
@@ -1441,6 +1508,7 @@ namespace
 		if (luaL_loadbufferx(aNewLua, aCode.data(), aCode.size(), aChunkName.c_str(), "t") != LUA_OK)
 		{
 			SetLuaError("load", aNewLua);
+			gEventSubscriptions.erase(aNewLua);
 			lua_close(aNewLua);
 			gCallingScript = nullptr;
 			theScript.mError = true;
@@ -1449,6 +1517,7 @@ namespace
 		if (lua_pcall(aNewLua, 0, 0, 0) != LUA_OK)
 		{
 			SetLuaError("load", aNewLua);
+			gEventSubscriptions.erase(aNewLua);
 			lua_close(aNewLua);
 			gCallingScript = nullptr;
 			theScript.mError = true;
@@ -1458,6 +1527,7 @@ namespace
 		if (!CallLuaFunction(aNewLua, "on_load", false))
 		{
 			gCallingScript = nullptr;
+			gEventSubscriptions.erase(aNewLua);
 			lua_close(aNewLua);
 			theScript.mError = true;
 			return false;
@@ -1779,6 +1849,74 @@ namespace
 		}
 	}
 
+	void DispatchGameEvents()
+	{
+		size_t aProcessed = 0;
+		while (!gEventQueue.empty() && aProcessed < kMaxQueuedGameEvents)
+		{
+			QueuedGameEvent anEvent = std::move(gEventQueue.front());
+			gEventQueue.pop_front();
+			++aProcessed;
+
+			for (ScriptInstance& aScript : gScripts)
+			{
+				if (aScript.mLua == nullptr || aScript.mError)
+					continue;
+				lua_State* aLua = aScript.mLua;
+				auto aMapIt = gEventSubscriptions.find(aLua);
+				if (aMapIt == gEventSubscriptions.end())
+					continue;
+				std::vector<int64_t> aIds;
+				for (const EventSubscription& aSubscription : aMapIt->second)
+				{
+					if (aSubscription.mName == anEvent.mName)
+						aIds.push_back(aSubscription.mId);
+				}
+
+				for (int64_t anId : aIds)
+				{
+					auto aCurrentMapIt = gEventSubscriptions.find(aLua);
+					if (aCurrentMapIt == gEventSubscriptions.end())
+						break;
+					auto aSubIt = std::find_if(aCurrentMapIt->second.begin(), aCurrentMapIt->second.end(),
+						[anId](const EventSubscription& aSubscription) { return aSubscription.mId == anId; });
+					if (aSubIt == aCurrentMapIt->second.end())
+						continue;
+					lua_rawgeti(aLua, LUA_REGISTRYINDEX, aSubIt->mFunctionRef);
+					if (!lua_isfunction(aLua, -1))
+					{
+						lua_pop(aLua, 1);
+						continue;
+					}
+					lua_createtable(aLua, 0, 6);
+					SetTableString(aLua, "event", anEvent.mName);
+					SetTableInteger(aLua, "a", anEvent.mA);
+					SetTableInteger(aLua, "b", anEvent.mB);
+					SetTableInteger(aLua, "c", anEvent.mC);
+					SetTableInteger(aLua, "d", anEvent.mD);
+					ArmInstructionBudget();
+					ScriptInstance* aPreviousCallingScript = gCallingScript;
+					gCallingScript = &aScript;
+					const int aResult = lua_pcall(aLua, 1, 0, 0);
+					gCallingScript = aPreviousCallingScript;
+					if (aResult != LUA_OK)
+					{
+						SetLuaError("event callback", aLua);
+						aScript.mError = true;
+						break;
+					}
+					if (aScript.mReloadRequested)
+						gReloadCheckScheduled = true;
+				}
+			}
+		}
+		if (!gEventQueue.empty() && aProcessed >= kMaxQueuedGameEvents)
+		{
+			gEventQueue.clear();
+			PvzpLogLn("[lua] event dispatch budget exceeded; queue cleared");
+		}
+	}
+
 	void DrawManagerWindow()
 	{
 		ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_FirstUseEver);
@@ -1863,38 +2001,17 @@ namespace PvzpLuaScriptHost
 			return;
 
 		TickInternal();
+		DispatchGameEvents();
 	}
 
-	void NotifyTreeOfWisdomSpeech(int theTalkIndex, int theTreeSize)
+	void EmitEvent(const char* theName, int theA, int theB, int theC, int theD)
 	{
-		if (gShuttingDown || !gVmEnabled || gScriptsUnloaded)
+		if (gShuttingDown || !gVmEnabled || gScriptsUnloaded || gScripts.empty()
+			|| theName == nullptr || theName[0] == '\0')
 			return;
-		for (ScriptInstance& aScript : gScripts)
-		{
-			if (aScript.mLua == nullptr || aScript.mError)
-				continue;
-			lua_State* aLua = aScript.mLua;
-			lua_getglobal(aLua, "on_tree_wisdom_speech");
-			if (!lua_isfunction(aLua, -1))
-			{
-				lua_pop(aLua, 1);
-				continue;
-			}
-			lua_pushinteger(aLua, theTalkIndex);
-			lua_pushinteger(aLua, theTreeSize);
-			ArmInstructionBudget();
-			ScriptInstance* aPreviousCallingScript = gCallingScript;
-			gCallingScript = &aScript;
-			const int aResult = lua_pcall(aLua, 2, 0, 0);
-			gCallingScript = aPreviousCallingScript;
-			if (aResult != LUA_OK)
-			{
-				SetLuaError("on_tree_wisdom_speech", aLua);
-				aScript.mError = true;
-			}
-			if (aScript.mReloadRequested)
-				gReloadCheckScheduled = true;
-		}
+		if (gEventQueue.size() >= kMaxQueuedGameEvents)
+			return;
+		gEventQueue.push_back({ theName, theA, theB, theC, theD });
 	}
 
 	void RenderImGui()
@@ -1915,6 +2032,7 @@ namespace PvzpLuaScriptHost
 		for (ScriptInstance& aScript : gScripts)
 			CloseScriptState(aScript);
 		gScripts.clear();
+		gEventQueue.clear();
 		gScriptsUnloaded = false;
 		PvzpImGuiHost::Shutdown();
 	}
@@ -1941,6 +2059,7 @@ namespace PvzpLuaScriptHost
 			for (ScriptInstance& aScript : gScripts)
 				CloseScriptState(aScript);
 			gScripts.clear();
+			gEventQueue.clear();
 			gScriptsUnloaded = false;
 			PvzpLogLn("[lua] VM disabled");
 			return;
@@ -1959,6 +2078,7 @@ namespace PvzpLuaScriptHost
 		for (ScriptInstance& aScript : gScripts)
 			CloseScriptState(aScript);
 		gScripts.clear();
+		gEventQueue.clear();
 		gScriptsUnloaded = true;
 		gReloadCheckScheduled = false;
 		PvzpLogLn("[lua] all scripts unloaded");
