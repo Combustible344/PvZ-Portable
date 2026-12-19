@@ -139,7 +139,8 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   dialog/pause, and automatic planting effects such as sun cost, cooldown,
   placement checks, sounds and tutorial progress remain owned by the
   original game logic. Start opens the Options dialog through the same
-  `LawnApp::DoNewOptions` path used by Escape in every board mode. In every
+  `LawnApp::DoNewOptions` path used by Escape in every board mode. When the
+  board menu button is clickable, Back also opens that Options dialog. In every
   Zen Garden backdrop, X opens the Shop and Y moves to the next unlocked
   garden scene; X also opens the shop from Tree of Wisdom via its own
   `TreeOfWisdomOpenStore` entry, and Y wraps back to the main Garden.
@@ -163,6 +164,14 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   stick/D-pad repeat, South/A to confirm and East/B or Back to cancel.
   The selected seed, bank index, sun/cooldown checks and sounds still come
   from the existing chooser state machine.
+- **Almanac gamepad support:** while `AlmanacDialog` is the only dialog,
+  `LawnApp::IsSceneGamepadFocusOverridden()` routes the controller to its own
+  navigation. On the index page, D-pad/left stick cycles the View Plants,
+  View Zombies and Close buttons and South/A activates the focused one. On
+  the plant or zombie page, D-pad/left stick moves between available entries
+  in that direction and immediately previews the focused entry; South/A has
+  no extra action there. East/B or Back returns to the index, and from the
+  index closes the Almanac. Mouse operation remains available alongside.
 - **Zen Garden gamepad cursor:** the board cursor follows the actual
   `GetSpecialGridPlacements()` entries (32 on the greenhouse grid, eight
   scattered spots in Mushroom/Aquarium), using their 80x85 bounds. D-pad/left
@@ -201,8 +210,8 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
 - The previous SDL-based desktop, Emscripten and Nintendo Switch adapters were
   removed. CMake currently supports Windows and Android targets.
 - Remaining gamepad work: dedicated controllers for scenes that still hit-test
-  custom regions or use non-Widget `GameButton`s (Almanac, mini-games
-  and challenge screens, Almanac etc.); action mapping
+  custom regions or use non-Widget `GameButton`s (mini-games
+  and challenge screens, etc.); action mapping
   configuration, per-player channels, input hints, remapping, vibration,
   motion and touchpad capabilities.
   `GamepadState` keeps normalized buttons/axes/triggers and per-device

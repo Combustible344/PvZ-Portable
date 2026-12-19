@@ -743,6 +743,8 @@ bool LawnApp::IsSceneGamepadFocusOverridden()
 		return true;
 	if (GetDialog(Dialogs::DIALOG_STORE) != nullptr && GetDialogCount() == 1)
 		return true;
+	if (GetDialog(Dialogs::DIALOG_ALMANAC) != nullptr && GetDialogCount() == 1)
+		return true;
 	if (mAwardScreen != nullptr && mGameScene == GameScenes::SCENE_AWARD && GetDialogCount() == 0)
 		return true;
 	return IsGameplayGamepadInputActive();

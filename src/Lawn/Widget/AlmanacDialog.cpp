@@ -19,6 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
+#include <cmath>
 #include <format>
 #include <memory>
 #include "../Board.h"
@@ -36,6 +38,8 @@
 #include "../System/ReanimationLawn.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "widget/WidgetManager.h"
+#include "platform/GamepadManager.h"
+#include "platform/Platform.h"
 
 bool gZombieDefeated[NUM_ZOMBIE_TYPES] = { false };
 
@@ -245,6 +249,11 @@ void AlmanacDialog::Update()
 
 	mApp->mPoolEffect->PoolEffectUpdate();
 	MarkDirty();
+
+	const Sexy::GamepadState* aGamepadState = nullptr;
+	if (mApp->GetDialogCount() == 1 && mApp->mGamepadManager != nullptr)
+		aGamepadState = mApp->mGamepadManager->GetPrimaryState();
+	UpdateGamepad(aGamepadState);
 }
 
 ZombieType AlmanacDialog::GetZombieType(int theIndex)
@@ -512,6 +521,7 @@ void AlmanacDialog::Draw(Graphics* g)
 	mIndexButton->Draw(g);
 	mPlantButton->Draw(g);
 	mZombieButton->Draw(g);
+	DrawGamepadFocus(g);
 }
 
 void AlmanacDialog::GetSeedPosition(SeedType theSeedType, int& x, int& y)
@@ -674,6 +684,361 @@ void AlmanacDialog::KeyDown(KeyCode theKey)
 	}
 
 	LawnDialog::KeyDown(theKey);
+}
+
+GameButton* AlmanacDialog::GetGamepadPageButton(int theIndex)
+{
+	if (theIndex == 0)
+		return mPlantButton.get();
+	if (theIndex == 1)
+		return mZombieButton.get();
+	if (theIndex == 2)
+		return mCloseButton.get();
+	return nullptr;
+}
+
+bool AlmanacDialog::IsGamepadPageButtonAvailable(int theIndex)
+{
+	GameButton* aButton = GetGamepadPageButton(theIndex);
+	return aButton != nullptr && !aButton->mBtnNoDraw && !aButton->mDisabled;
+}
+
+void AlmanacDialog::StepGamepadPageFocus(int theDelta)
+{
+	for (int i = 1; i <= 3; ++i)
+	{
+		int aIndex = (mGamepadPageFocus + theDelta * i) % 3;
+		if (aIndex < 0)
+			aIndex += 3;
+		if (IsGamepadPageButtonAvailable(aIndex))
+		{
+			mGamepadPageFocus = aIndex;
+			return;
+		}
+	}
+}
+
+void AlmanacDialog::ActivateGamepadPageFocus()
+{
+	if (!IsGamepadPageButtonAvailable(mGamepadPageFocus))
+		return;
+	if (mGamepadPageFocus == 0)
+	{
+		mApp->PlaySample(SOUND_TAP);
+		SetPage(AlmanacPage::ALMANAC_PAGE_PLANTS);
+	}
+	else if (mGamepadPageFocus == 1)
+	{
+		mApp->PlaySample(SOUND_GRAVEBUTTON);
+		SetPage(AlmanacPage::ALMANAC_PAGE_ZOMBIES);
+	}
+	else
+	{
+		mApp->PlaySample(SOUND_TAP);
+		mApp->KillAlmanacDialog();
+	}
+}
+
+void AlmanacDialog::MoveGamepadPlantFocus(int theDirection)
+{
+	int aCurrentX, aCurrentY;
+	GetSeedPosition(mSelectedSeed, aCurrentX, aCurrentY);
+	const int aCurrentWidth = mSelectedSeed == SeedType::SEED_IMITATER ? 34 : SEED_PACKET_WIDTH;
+	const int aCurrentHeight = mSelectedSeed == SeedType::SEED_IMITATER ? 46 : SEED_PACKET_HEIGHT;
+	const float aCurrentCenterX = aCurrentX + aCurrentWidth * 0.5f;
+	const float aCurrentCenterY = aCurrentY + aCurrentHeight * 0.5f;
+
+	SeedType aBest = SeedType::SEED_NONE;
+	float aBestScore = 0.0f;
+	for (int i = 0; i < NUM_ALMANAC_SEEDS; ++i)
+	{
+		const SeedType aSeedType = static_cast<SeedType>(i);
+		if (aSeedType == mSelectedSeed || !mApp->HasSeedType(aSeedType))
+			continue;
+		int aX, aY;
+		GetSeedPosition(aSeedType, aX, aY);
+		const int aWidth = aSeedType == SeedType::SEED_IMITATER ? 34 : SEED_PACKET_WIDTH;
+		const int aHeight = aSeedType == SeedType::SEED_IMITATER ? 46 : SEED_PACKET_HEIGHT;
+		const float aDeltaX = aX + aWidth * 0.5f - aCurrentCenterX;
+		const float aDeltaY = aY + aHeight * 0.5f - aCurrentCenterY;
+		float aPrimary;
+		float aPerpendicular;
+		switch (theDirection)
+		{
+		case 0: aPrimary = -aDeltaY; aPerpendicular = std::abs(aDeltaX); break;
+		case 1: aPrimary = aDeltaX; aPerpendicular = std::abs(aDeltaY); break;
+		case 2: aPrimary = aDeltaY; aPerpendicular = std::abs(aDeltaX); break;
+		default: aPrimary = -aDeltaX; aPerpendicular = std::abs(aDeltaY); break;
+		}
+		if (aPrimary <= 0.5f)
+			continue;
+		const float aScore = aPrimary + aPerpendicular * 2.0f;
+		if (aBest == SeedType::SEED_NONE || aScore < aBestScore)
+		{
+			aBest = aSeedType;
+			aBestScore = aScore;
+		}
+	}
+
+	if (aBest != SeedType::SEED_NONE)
+	{
+		mSelectedSeed = aBest;
+		SetupPlant();
+		mApp->PlaySample(SOUND_TAP);
+	}
+}
+
+void AlmanacDialog::MoveGamepadZombieFocus(int theDirection)
+{
+	if (mSelectedZombie == ZombieType::ZOMBIE_INVALID)
+		return;
+	int aCurrentX, aCurrentY;
+	GetZombiePosition(mSelectedZombie, aCurrentX, aCurrentY);
+	const float aCurrentCenterX = aCurrentX + 38.0f;
+	const float aCurrentCenterY = aCurrentY + 38.0f;
+
+	ZombieType aBest = ZombieType::ZOMBIE_INVALID;
+	float aBestScore = 0.0f;
+	for (int i = 0; i < NUM_ALMANAC_ZOMBIES; ++i)
+	{
+		const ZombieType aZombieType = GetZombieType(i);
+		if (aZombieType == ZombieType::ZOMBIE_INVALID || aZombieType == mSelectedZombie
+			|| !ZombieIsShown(aZombieType))
+			continue;
+		int aX, aY;
+		GetZombiePosition(aZombieType, aX, aY);
+		const float aDeltaX = aX + 38.0f - aCurrentCenterX;
+		const float aDeltaY = aY + 38.0f - aCurrentCenterY;
+		float aPrimary;
+		float aPerpendicular;
+		switch (theDirection)
+		{
+		case 0: aPrimary = -aDeltaY; aPerpendicular = std::abs(aDeltaX); break;
+		case 1: aPrimary = aDeltaX; aPerpendicular = std::abs(aDeltaY); break;
+		case 2: aPrimary = aDeltaY; aPerpendicular = std::abs(aDeltaX); break;
+		default: aPrimary = -aDeltaX; aPerpendicular = std::abs(aDeltaY); break;
+		}
+		if (aPrimary <= 0.5f)
+			continue;
+		const float aScore = aPrimary + aPerpendicular * 2.0f;
+		if (aBest == ZombieType::ZOMBIE_INVALID || aScore < aBestScore)
+		{
+			aBest = aZombieType;
+			aBestScore = aScore;
+		}
+	}
+
+	if (aBest != ZombieType::ZOMBIE_INVALID)
+	{
+		mSelectedZombie = aBest;
+		SetupZombie();
+		mApp->PlaySample(SOUND_TAP);
+	}
+}
+
+void AlmanacDialog::UpdateGamepad(const Sexy::GamepadState* theState)
+{
+	if (theState == nullptr)
+	{
+		mGamepadActive = false;
+		mGamepadSuppressUntilNeutral = false;
+		mGamepadConfirmHeld = false;
+		mGamepadBackHeld = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+		return;
+	}
+
+	if (!mGamepadActive)
+	{
+		mGamepadActive = true;
+		mGamepadSuppressUntilNeutral = true;
+		mGamepadConfirmHeld = false;
+		mGamepadBackHeld = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+	}
+
+	if (mOpenPage == AlmanacPage::ALMANAC_PAGE_INDEX && !IsGamepadPageButtonAvailable(mGamepadPageFocus))
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			if (IsGamepadPageButtonAvailable(i))
+			{
+				mGamepadPageFocus = i;
+				break;
+			}
+		}
+	}
+
+	const bool aSouth = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
+	const bool aEast = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
+	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
+	const bool aDpadUp = theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
+	const bool aDpadDown = theState->buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
+	const bool aDpadLeft = theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
+	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
+	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
+	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
+	const bool aNeutral = !aSouth && !aEast && !aBack
+		&& !aDpadUp && !aDpadDown && !aDpadLeft && !aDpadRight
+		&& std::abs(aX) <= 0.35f && std::abs(aY) <= 0.35f;
+	if (mGamepadSuppressUntilNeutral)
+	{
+		if (!aNeutral)
+			return;
+		mGamepadSuppressUntilNeutral = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+	}
+
+	int aDirection = -1;
+	if (aDpadUp || aDpadDown || aDpadLeft || aDpadRight)
+	{
+		mGamepadStickDirection = -1;
+		if (aDpadUp)
+			aDirection = 0;
+		else if (aDpadRight)
+			aDirection = 1;
+		else if (aDpadDown)
+			aDirection = 2;
+		else
+			aDirection = 3;
+	}
+	else
+	{
+		const float aMagnitude = std::max(std::abs(aX), std::abs(aY));
+		if (mGamepadStickDirection < 0)
+		{
+			if (aMagnitude >= 0.55f)
+			{
+				if (std::abs(aX) >= std::abs(aY))
+					mGamepadStickDirection = aX > 0.0f ? 1 : 3;
+				else
+					mGamepadStickDirection = aY > 0.0f ? 0 : 2;
+			}
+		}
+		else if (aMagnitude <= 0.35f)
+		{
+			mGamepadStickDirection = -1;
+		}
+		else if (aMagnitude >= 0.55f)
+		{
+			if (std::abs(aX) >= std::abs(aY))
+				mGamepadStickDirection = aX > 0.0f ? 1 : 3;
+			else
+				mGamepadStickDirection = aY > 0.0f ? 0 : 2;
+		}
+		aDirection = mGamepadStickDirection;
+	}
+
+	if (aDirection >= 0)
+	{
+		const uint32_t aNow = PlatformGetTicks();
+		bool aMove = false;
+		if (aDirection != mGamepadDirection)
+		{
+			mGamepadDirection = aDirection;
+			aMove = true;
+			mGamepadNextRepeatTick = aNow + 350;
+		}
+		else if (static_cast<int32_t>(aNow - mGamepadNextRepeatTick) >= 0)
+		{
+			aMove = true;
+			mGamepadNextRepeatTick = aNow + 120;
+		}
+		if (aMove)
+		{
+			if (mOpenPage == AlmanacPage::ALMANAC_PAGE_INDEX)
+				StepGamepadPageFocus(aDirection == 0 || aDirection == 3 ? -1 : 1);
+			else if (mOpenPage == AlmanacPage::ALMANAC_PAGE_PLANTS)
+				MoveGamepadPlantFocus(aDirection);
+			else if (mOpenPage == AlmanacPage::ALMANAC_PAGE_ZOMBIES)
+				MoveGamepadZombieFocus(aDirection);
+			return;
+		}
+	}
+	else
+	{
+		mGamepadDirection = -1;
+	}
+
+	if (aSouth)
+	{
+		if (!mGamepadConfirmHeld)
+		{
+			mGamepadConfirmHeld = true;
+			if (mOpenPage == AlmanacPage::ALMANAC_PAGE_INDEX)
+				ActivateGamepadPageFocus();
+		}
+		return;
+	}
+	mGamepadConfirmHeld = false;
+
+	if (aEast || aBack)
+	{
+		if (!mGamepadBackHeld)
+		{
+			mGamepadBackHeld = true;
+			if (mOpenPage == AlmanacPage::ALMANAC_PAGE_INDEX)
+			{
+				mApp->KillAlmanacDialog();
+				return;
+			}
+			const int aPageFocus = mOpenPage == AlmanacPage::ALMANAC_PAGE_PLANTS ? 0 : 1;
+			SetPage(AlmanacPage::ALMANAC_PAGE_INDEX);
+			mGamepadPageFocus = aPageFocus;
+		}
+		return;
+	}
+	mGamepadBackHeld = false;
+}
+
+void AlmanacDialog::DrawGamepadFocus(Graphics* g)
+{
+	if (!mGamepadActive)
+		return;
+
+	int aX = 0;
+	int aY = 0;
+	int aWidth = 0;
+	int aHeight = 0;
+	if (mOpenPage == AlmanacPage::ALMANAC_PAGE_INDEX)
+	{
+		GameButton* aButton = GetGamepadPageButton(mGamepadPageFocus);
+		if (aButton == nullptr || aButton->mBtnNoDraw)
+			return;
+		aX = aButton->mX;
+		aY = aButton->mY;
+		aWidth = aButton->mWidth;
+		aHeight = aButton->mHeight;
+	}
+	else if (mOpenPage == AlmanacPage::ALMANAC_PAGE_PLANTS)
+	{
+		if (!mApp->HasSeedType(mSelectedSeed))
+			return;
+		GetSeedPosition(mSelectedSeed, aX, aY);
+		aWidth = mSelectedSeed == SeedType::SEED_IMITATER ? 34 : SEED_PACKET_WIDTH;
+		aHeight = mSelectedSeed == SeedType::SEED_IMITATER ? 46 : SEED_PACKET_HEIGHT;
+	}
+	else if (mOpenPage == AlmanacPage::ALMANAC_PAGE_ZOMBIES)
+	{
+		if (mSelectedZombie == ZombieType::ZOMBIE_INVALID || !ZombieIsShown(mSelectedZombie))
+			return;
+		GetZombiePosition(mSelectedZombie, aX, aY);
+		aWidth = 76;
+		aHeight = 76;
+	}
+	else
+	{
+		return;
+	}
+
+	const Color aPreviousColor = g->GetColor();
+	g->SetColor(Color(255, 255, 0, 255));
+	g->DrawRect(aX - 3, aY - 3, aWidth + 6, aHeight + 6);
+	g->DrawRect(aX - 4, aY - 4, aWidth + 8, aHeight + 8);
+	g->SetColor(aPreviousColor);
 }
 
 void AlmanacInitForPlayer()

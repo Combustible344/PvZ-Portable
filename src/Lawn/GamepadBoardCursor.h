@@ -87,6 +87,7 @@ private:
 	bool mConfirmHeld = false;
 	bool mShovelHeld = false;
 	bool mStartHeld = false;
+	bool mBackHeld = false;
 	bool mWestHeld = false;
 	bool mNorthHeld = false;
 	GameObjectType mGardenTool = GameObjectType::OBJECT_TYPE_WATERING_CAN;

@@ -34,6 +34,7 @@
 #include "GamepadBoardCursorAssets.inl"
 #include "Plant.h"
 #include "SeedPacket.h"
+#include "Widget/GameButton.h"
 #include "ZenGarden.h"
 #include "../LawnApp.h"
 #include "../Resources.h"
@@ -672,6 +673,7 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 		mShovelHeld = false;
 		mShovelDigTriggered = false;
 		mStartHeld = false;
+		mBackHeld = false;
 		mWestHeld = false;
 		mNorthHeld = false;
 		mActiveDirection = -1;
@@ -689,6 +691,7 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 		mShovelHeld = false;
 		mShovelDigTriggered = false;
 		mStartHeld = false;
+		mBackHeld = false;
 		mWestHeld = false;
 		mNorthHeld = false;
 		mActiveDirection = -1;
@@ -735,6 +738,7 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 	const bool aRightBumper = theState->buttons[GamepadButtonIndex(GamepadButton::RightBumper)]
 		|| theState->triggers[GamepadTriggerIndex(GamepadTrigger::Right)] > 0.5f;
 	const bool aStart = theState->buttons[GamepadButtonIndex(GamepadButton::Start)];
+	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
 	const bool aWest = theState->buttons[GamepadButtonIndex(GamepadButton::West)];
 	const bool aNorth = theState->buttons[GamepadButtonIndex(GamepadButton::North)];
 	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
@@ -744,11 +748,11 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 	const bool aDpadLeft = theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
 	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
 	const float aStickMagnitude = std::max(std::abs(aX), std::abs(aY));
-	const bool aGamepadIntent = aSouth || aEast || aStart || aLeftBumper || aRightBumper
+	const bool aGamepadIntent = aSouth || aEast || aStart || aBack || aLeftBumper || aRightBumper
 		|| aWest || aNorth
 		|| aDpadUp || aDpadDown || aDpadLeft || aDpadRight
 		|| aStickMagnitude >= kStickPressThreshold;
-	const bool aNeutral = !aSouth && !aEast && !aStart && !aLeftBumper && !aRightBumper
+	const bool aNeutral = !aSouth && !aEast && !aStart && !aBack && !aLeftBumper && !aRightBumper
 		&& !aWest && !aNorth
 		&& !aDpadUp && !aDpadDown && !aDpadLeft && !aDpadRight
 		&& aStickMagnitude <= kStickReleaseThreshold;
@@ -771,6 +775,22 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 		mUsingGamepad = true;
 	if (mUsingGamepad)
 		AutoCollectDrops();
+
+	if (aBack)
+	{
+		if (!mBackHeld)
+		{
+			mBackHeld = true;
+			if (mBoard->CanInteractWithBoardButtons() && mBoard->mMenuButton != nullptr
+				&& !mBoard->mMenuButton->mDisabled && !mBoard->mMenuButton->mBtnNoDraw)
+				OpenBoardMenu();
+			return;
+		}
+	}
+	else
+	{
+		mBackHeld = false;
+	}
 
 	const bool aWestPressed = aWest && !mWestHeld;
 	const bool aNorthPressed = aNorth && !mNorthHeld;

@@ -24,6 +24,7 @@
 
 #include "LawnDialog.h"
 #include <array>
+#include <cstdint>
 #include <memory>
 
 constexpr const int NUM_ALMANAC_SEEDS = 49;
@@ -43,6 +44,11 @@ class Zombie;
 class LawnApp;
 class GameButton;
 class Reanimation;
+namespace Sexy
+{
+struct GamepadState;
+}
+
 class AlmanacDialog : public LawnDialog
 {
 private:
@@ -93,10 +99,29 @@ public:
 	void						MouseDown(int x, int y, int theClickCount) override;
 	void						KeyDown(KeyCode theKey) override;
 //	virtual void				KeyChar(char theChar);
+	void						UpdateGamepad(const Sexy::GamepadState* theState);
+	void						DrawGamepadFocus(Graphics* g);
 
 	static ZombieType			GetZombieType(int theIndex);
 	void				ShowPlant(SeedType theSeedType);
 	void				ShowZombie(ZombieType theZombieType);
+
+private:
+	GameButton*				GetGamepadPageButton(int theIndex);
+	bool					IsGamepadPageButtonAvailable(int theIndex);
+	void					StepGamepadPageFocus(int theDelta);
+	void					ActivateGamepadPageFocus();
+	void					MoveGamepadPlantFocus(int theDirection);
+	void					MoveGamepadZombieFocus(int theDirection);
+
+	int						mGamepadPageFocus = 0;
+	bool					mGamepadActive = false;
+	bool					mGamepadSuppressUntilNeutral = false;
+	bool					mGamepadConfirmHeld = false;
+	bool					mGamepadBackHeld = false;
+	int						mGamepadDirection = -1;
+	int						mGamepadStickDirection = -1;
+	uint32_t				mGamepadNextRepeatTick = 0;
 };
 extern bool gZombieDefeated[NUM_ZOMBIE_TYPES];
 
