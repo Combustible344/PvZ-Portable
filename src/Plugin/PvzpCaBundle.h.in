@@ -1,0 +1,3 @@
+#pragma once
+
+static const char kPvzpCaBundlePem[] = R"PVZP_CA_BUNDLE(@PVZP_CA_BUNDLE_PEM@)PVZP_CA_BUNDLE";
