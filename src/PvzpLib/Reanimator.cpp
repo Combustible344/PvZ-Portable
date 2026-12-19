@@ -615,36 +615,7 @@ void Reanimation::MatrixFromTransform(const ReanimatorTransform& theTransform, S
 
 void Reanimation::ReanimBltMatrix(Graphics* g, Image* theImage, SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect)
 {
-	if (!gSexyAppBase->Is3DAccelerated() &&
-		TestBit(gReanimationParamArray[mReanimationType].mReanimParamFlags, static_cast<int>(ReanimFlags::REANIM_FAST_DRAW_IN_SW_MODE)) &&
-		FloatApproxEqual(theTransform.m01, 0.0f) && FloatApproxEqual(theTransform.m10, 0.0f) &&  // no horizontal or vertical skew
-		theTransform.m00 > 0.0f && theTransform.m11 > 0.0f &&  // positive horizontal and vertical scale
-		theColor == Color::White)
-	{
-		float aScaleX = theTransform.m00;
-		float aScaleY = theTransform.m11;
-		int aPosX = FloatRoundToInt(theTransform.m02 - aScaleX * theSrcRect.mWidth * 0.5f);
-		int aPosY = FloatRoundToInt(theTransform.m12 - aScaleY * theSrcRect.mHeight * 0.5f);
-		int aOldMode = g->GetDrawMode();
-		g->SetDrawMode(theDrawMode);
-		Rect aOldClipRect = g->mClipRect;
-		g->SetClipRect(theClipRect);
-
-		if (FloatApproxEqual(aScaleX, 1.0f) && FloatApproxEqual(aScaleY, 1.0f))  // no scaling
-			g->DrawImage(theImage, aPosX, aPosY, theSrcRect);
-		else
-		{
-			int aWidth = FloatRoundToInt(aScaleX * theSrcRect.mWidth);
-			int aHeight = FloatRoundToInt(aScaleY * theSrcRect.mHeight);
-			Rect aDestRect(aPosX, aPosY, aWidth, aHeight);
-			g->DrawImage(theImage, aDestRect, theSrcRect);
-		}
-
-		g->SetDrawMode(aOldMode);
-		g->SetClipRect(aOldClipRect);
-	}
-	else
-		PvzpBltMatrix(g, theImage, theTransform, theClipRect, theColor, theDrawMode, theSrcRect);
+	PvzpBltMatrix(g, theImage, theTransform, theClipRect, theColor, theDrawMode, theSrcRect);
 }
 
 bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, [[maybe_unused]] int theRenderGroup, PvzpTriangleGroup* theTriangleGroup, ReanimatorFrameTime* theFrameTime)

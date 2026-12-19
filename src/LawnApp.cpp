@@ -1068,8 +1068,7 @@ bool LawnApp::KillNewOptionsDialog()
 		return false;
 
 	bool wantWindowed = !aNewOptionsDialog->mFullscreenCheckbox->IsChecked();
-	bool want3D = aNewOptionsDialog->mHardwareAccelerationCheckbox->IsChecked();
-	SwitchScreenMode(wantWindowed, want3D, false);
+	SwitchScreenMode(wantWindowed);
 
 	KillDialog(Dialogs::DIALOG_NEWOPTIONS);
 	ClearUpdateBacklog();
@@ -3218,9 +3217,9 @@ void LawnApp::PlaySample(intptr_t theSoundNum)
 	}
 }
 
-void LawnApp::SwitchScreenMode(bool wantWindowed, bool is3d, bool force)
+void LawnApp::SwitchScreenMode(bool wantWindowed, bool force)
 {
-	SexyAppBase::SwitchScreenMode(wantWindowed, is3d, force);
+	SexyAppBase::SwitchScreenMode(wantWindowed, force);
 
 	NewOptionsDialog* aNewOptionsDialog = (NewOptionsDialog*)GetDialog(Dialogs::DIALOG_NEWOPTIONS);
 	if (aNewOptionsDialog)

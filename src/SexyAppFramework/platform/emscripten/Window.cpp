@@ -27,8 +27,8 @@
 #include <utility>
 
 #include "SexyAppBase.h"
-#include "graphics/GLInterface.h"
-#include "graphics/GLImage.h"
+#include "graphics/RenderInterface.h"
+#include "graphics/RenderImage.h"
 #include "widget/WidgetManager.h"
 #include "misc/Log.h"
 
@@ -92,12 +92,12 @@ void SexyAppBase::MakeWindow()
 		mContext = std::move(context);
 	}
 
-	if (mGLInterface == nullptr)
+	if (mRenderInterface == nullptr)
 	{
-		mGLInterface = std::make_unique<GLInterface>(this);
-		if (!InitGLInterface())
+		mRenderInterface = std::make_unique<RenderInterface>(this, RenderBackendKind::OpenGL);
+		if (!InitRenderInterface())
 		{
-			mGLInterface = nullptr;
+			mRenderInterface = nullptr;
 			return;
 		}
 	}
@@ -121,9 +121,9 @@ void SexyAppBase::MakeWindow()
 
 	ReInitImages();
 
-	mWidgetManager->mImage = mGLInterface->GetScreenImage();
+	mWidgetManager->mImage = mRenderInterface->GetScreenImage();
 	mWidgetManager->MarkAllDirty();
 
-	mGLInterface->UpdateViewport();
-	mWidgetManager->Resize(mScreenBounds, mGLInterface->mPresentationRect);
+	mRenderInterface->UpdateViewport();
+	mWidgetManager->Resize(mScreenBounds, mRenderInterface->mPresentationRect);
 }

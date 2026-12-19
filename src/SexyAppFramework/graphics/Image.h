@@ -34,6 +34,25 @@
 namespace Sexy
 {
 
+enum class ImageSamplingMode
+{
+	Clamp,
+	Repeat
+};
+
+enum class ImageColorPreference
+{
+	Automatic,
+	LowColor,
+	HighColor
+};
+
+enum class ImageMemoryPreference
+{
+	Default,
+	FavorFewerTextures
+};
+
 enum AnimType
 {
 	AnimType_None,
@@ -98,6 +117,14 @@ public:
 	void					CopyAttributes(Image *from);
 	Graphics*				GetGraphics();
 
+	// Capability queries let callers choose a path without knowing the
+	// concrete Image implementation.
+	virtual bool			IsHardwareAccelerated() const;
+	virtual bool			SupportsMixedBlend() const;
+	virtual void			SetSamplingMode(ImageSamplingMode theMode);
+	virtual void			SetColorPreference(ImageColorPreference thePreference);
+	virtual void			SetMemoryPreference(ImageMemoryPreference thePreference);
+
 	virtual void			FillRect(const Rect& theRect, const Color& theColor, int theDrawMode);
 	virtual void			DrawRect(const Rect& theRect, const Color& theColor, int theDrawMode);
 	virtual void			ClearRect(const Rect& theRect);
@@ -107,7 +134,9 @@ public:
 	virtual void			BltRotated(Image* theImage, float theX, float theY, const Rect &theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, double theRot, float theRotCenterX, float theRotCenterY);
 	virtual void			StretchBlt(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, bool fastStretch);
 	virtual void			BltMatrix(Image* theImage, float x, float y, const SexyMatrix3 &theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect &theSrcRect, bool blend);
+	virtual void			BltMatrix(Image* theImage, float x, float y, const SexyMatrix3 &theMatrix, const Rect* theClipRect, const Color& theColor, int theDrawMode, const Rect &theSrcRect, bool blend);
 	virtual void			BltTrianglesTex(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles, const Rect& theClipRect, const Color &theColor, int theDrawMode, float tx, float ty, bool blend);
+	virtual void			BltTrianglesTexMixed(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles, const Rect& theClipRect, const Color &theColor, const uint8_t* theDrawModes, float tx, float ty, bool blend);
 
 	virtual void			BltMirror(Image* theImage, int theX, int theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode, bool linearFilter = true);
 	virtual void			StretchBltMirror(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, bool fastStretch);

@@ -39,6 +39,7 @@ file(GLOB SOURCES CONFIGURE_DEPENDS
 	src/*.cpp
 	src/SexyAppFramework/*.cpp
 	src/SexyAppFramework/graphics/*.cpp
+	src/SexyAppFramework/graphics/backends/opengl/*.cpp
 	src/SexyAppFramework/imagelib/*.cpp
 	src/SexyAppFramework/misc/*.cpp
 	src/SexyAppFramework/paklib/*.cpp
@@ -119,6 +120,42 @@ endif()
 option(PVZ_DEBUG "Enable PVZP_DEBUG macro to enable cheats, hidden features, etc." ${PVZ_DEBUG_DEFAULT})
 option(CONSOLE "Show console on Windows" ${WIN_CONSOLE_DEFAULT})
 option(DO_FIX_BUGS "Define PVZP_DO_FIX_BUGS macro (Community fixes for original game bugs of 1.2.0.1073 GOTY Edition)" OFF)
+option(PVZP_ENABLE_VULKAN "Build the Vulkan renderer when Vulkan headers are available" ON)
+
+set(PVZP_VULKAN_ENABLED OFF)
+if(PVZP_ENABLE_VULKAN AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND NOT NINTENDO_SWITCH)
+	find_package(Vulkan QUIET)
+	if(NOT Vulkan_FOUND)
+		find_path(PVZP_VULKAN_INCLUDE_DIR vulkan/vulkan.h HINTS ${Vulkan_INCLUDE_DIRS})
+		if(PVZP_VULKAN_INCLUDE_DIR)
+			set(Vulkan_FOUND TRUE)
+			set(Vulkan_INCLUDE_DIRS ${PVZP_VULKAN_INCLUDE_DIR})
+		endif()
+	endif()
+	if(Vulkan_FOUND)
+		set(PVZP_VULKAN_ENABLED ON)
+		list(APPEND SOURCES src/SexyAppFramework/graphics/backends/vulkan/VulkanBackend.cpp)
+		message(STATUS "Vulkan renderer: enabled")
+	else()
+		message(STATUS "Vulkan renderer: disabled (Vulkan headers not found; install Vulkan headers or pass Vulkan_INCLUDE_DIRS)")
+	endif()
+endif()
+
+option(PVZP_ENABLE_D3D11 "Build the Direct3D 11 renderer on Windows" ON)
+
+set(PVZP_D3D11_ENABLED OFF)
+if(PVZP_ENABLE_D3D11 AND WIN32 AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND NOT NINTENDO_SWITCH)
+	find_path(PVZP_D3D11_INCLUDE_DIR d3d11.h)
+	find_library(PVZP_D3D11_LIBRARY NAMES d3d11)
+	find_library(PVZP_DXGI_LIBRARY NAMES dxgi)
+	if(PVZP_D3D11_INCLUDE_DIR AND PVZP_D3D11_LIBRARY AND PVZP_DXGI_LIBRARY)
+		set(PVZP_D3D11_ENABLED ON)
+		list(APPEND SOURCES src/SexyAppFramework/graphics/backends/d3d11/D3D11Backend.cpp)
+		message(STATUS "Direct3D 11 renderer: enabled")
+	else()
+		message(STATUS "Direct3D 11 renderer: disabled (Direct3D 11 headers or libraries not found)")
+	endif()
+endif()
 
 if(EMSCRIPTEN)
 	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -sUSE_ZLIB=1 -sUSE_LIBPNG=1 -sUSE_LIBJPEG=1 -sUSE_VORBIS=1 -sUSE_MPG123=1")
@@ -160,6 +197,8 @@ endif()
 target_include_directories(pvz-portable PRIVATE
 	${PLAT_INCLUDES}
 	${OPENMPT_INCLUDE_DIR}
+	${Vulkan_INCLUDE_DIRS}
+	${PVZP_D3D11_INCLUDE_DIR}
 	${PROJECT_BINARY_DIR}
 	${PROJECT_SOURCE_DIR}/src
 	${PROJECT_SOURCE_DIR}/src/SexyAppFramework
@@ -168,6 +207,12 @@ target_compile_definitions(pvz-portable PRIVATE
 	$<$<BOOL:${PVZ_DEBUG}>:PVZP_DEBUG>
 	$<$<BOOL:${DO_FIX_BUGS}>:PVZP_DO_FIX_BUGS>
 )
+if(PVZP_VULKAN_ENABLED)
+	target_compile_definitions(pvz-portable PRIVATE PVZP_HAVE_VULKAN=1)
+endif()
+if(PVZP_D3D11_ENABLED)
+	target_compile_definitions(pvz-portable PRIVATE PVZP_HAVE_D3D11=1)
+endif()
 target_compile_features(pvz-portable PRIVATE cxx_std_20)
 set_target_properties(pvz-portable PROPERTIES CXX_EXTENSIONS OFF)
 
@@ -229,6 +274,9 @@ if (WIN32)
 	)
 
 	target_link_libraries(pvz-portable PRIVATE ws2_32 user32 gdi32 winmm imm32 shlwapi)
+	if(PVZP_D3D11_ENABLED)
+		target_link_libraries(pvz-portable PRIVATE ${PVZP_D3D11_LIBRARY} ${PVZP_DXGI_LIBRARY})
+	endif()
 
 	if(NOT CONSOLE)
 		if(MSVC)

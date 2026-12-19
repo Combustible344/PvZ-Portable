@@ -24,8 +24,8 @@
 
 #include "MemoryImage.h"
 
-#include "GLImage.h"
-#include "graphics/GLInterface.h"
+#include "RenderImage.h"
+#include "graphics/RenderInterface.h"
 #include "SexyAppBase.h"
 #include "Graphics.h"
 #include "NativeDisplay.h"
@@ -70,8 +70,6 @@ void MemoryImage::Init()
 	mForcedMode = false;
 	mIsVolatile = false;
 
-	mRenderData = nullptr;
-	mRenderFlags = 0;
 	mBitsChangedCount = 0;
 
 	mPurgeBits = false;
@@ -664,6 +662,24 @@ void MemoryImage::SetImageMode(bool hasTrans, bool hasAlpha)
 	mHasAlpha = hasAlpha;
 }
 
+void MemoryImage::SetSamplingMode(ImageSamplingMode theMode)
+{
+	if (mApp != nullptr && mApp->mRenderInterface != nullptr)
+		mApp->mRenderInterface->SetImageSamplingMode(this, theMode);
+}
+
+void MemoryImage::SetColorPreference(ImageColorPreference thePreference)
+{
+	if (mApp != nullptr && mApp->mRenderInterface != nullptr)
+		mApp->mRenderInterface->SetImageColorPreference(this, thePreference);
+}
+
+void MemoryImage::SetMemoryPreference(ImageMemoryPreference thePreference)
+{
+	if (mApp != nullptr && mApp->mRenderInterface != nullptr)
+		mApp->mRenderInterface->SetImageMemoryPreference(this, thePreference);
+}
+
 void MemoryImage::SetVolatile(bool isVolatile)
 {
 	mIsVolatile = isVolatile;
@@ -901,35 +917,24 @@ void MemoryImage::PurgeBits()
 {
 	mPurgeBits = true;
 
-	if (mApp->Is3DAccelerated())
-	{
-		// Due to potential render backend threading issues we have to defer the texture creation
-		//  and therefore the actual purging
-		if (mRenderData == nullptr)
-			return;
-	}
-	else
-	{
-		if ((mBits == nullptr) && (mColorIndices == nullptr))
-			return;
-
-		GetNativeAlphaData(gSexyAppBase->mGLInterface.get());
-	}
+	// Due to potential render backend threading issues we have to defer the
+	// texture creation and therefore the actual purging until the renderer owns
+	// a texture for this image.
+	RenderInterface* aRenderInterface = mApp != nullptr ? mApp->mRenderInterface.get() : nullptr;
+	if (aRenderInterface == nullptr || !aRenderInterface->HasImageTexture(this))
+		return;
 
 	mBits.reset();
-
-	if (mRenderData != nullptr)
-	{
-		mColorIndices.reset();
-		mColorTable.reset();
-	}
+	mColorIndices.reset();
+	mColorTable.reset();
 }
 
 void MemoryImage::DiscardReloadableBits()
 {
 #ifdef PVZP_LOW_MEMORY
 	// BitsChanged() clears mFilePath, so a non-empty mFilePath means pixels can be reloaded.
-	if (!mApp->Is3DAccelerated() || mRenderData != nullptr || mBits == nullptr || mFilePath.empty() ||
+	RenderInterface* aRenderInterface = mApp != nullptr ? mApp->mRenderInterface.get() : nullptr;
+	if (aRenderInterface == nullptr || aRenderInterface->HasImageTexture(this) || mBits == nullptr || mFilePath.empty() ||
 		mColorTable != nullptr || mColorIndices != nullptr || mNativeAlphaData != nullptr)
 		return;
 
@@ -1050,7 +1055,7 @@ uint32_t* MemoryImage::GetBits()
 		}
 		else if (mNativeAlphaData != nullptr)
 		{
-			NativeDisplay* aDisplay = gSexyAppBase->mGLInterface.get();
+			NativeDisplay* aDisplay = gSexyAppBase->mRenderInterface.get();
 
 			const int rMask = aDisplay->mRedMask;
 			const int gMask = aDisplay->mGreenMask;
@@ -1077,7 +1082,7 @@ uint32_t* MemoryImage::GetBits()
 				*(aDestPtr++) = (r << 16) | (g << 8) | (b) | (anAlpha << 24);
 			}
 		}
-		else if (mRenderData == nullptr || mApp->mPrimaryThreadId != std::this_thread::get_id() || !mApp->mGLInterface->RecoverBits(this))
+		else if (mApp->mRenderInterface == nullptr || mApp->mPrimaryThreadId != std::this_thread::get_id() || !mApp->mRenderInterface->RecoverBits(this))
 		{
 			std::unique_ptr<ImageLib::Image> aLoadedImage;
 			if (!mFilePath.empty())
@@ -1087,7 +1092,7 @@ uint32_t* MemoryImage::GetBits()
 				memcpy(mBits.get(), aLoadedImage->GetBits(), aSize*sizeof(uint32_t));
 			else
 			{
-				if (mRenderData != nullptr || !mFilePath.empty())
+				if ((mApp->mRenderInterface != nullptr && mApp->mRenderInterface->HasImageTexture(this)) || !mFilePath.empty())
 					LogErrorLn("failed to recover bits for image '{}'", mFilePath);
 				memset(mBits.get(), 0, aSize*sizeof(uint32_t));
 			}

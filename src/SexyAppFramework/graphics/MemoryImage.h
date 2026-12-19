@@ -42,15 +42,12 @@ const uint32_t MEMORYCHECK_ID = 0x4BEEFADE;
 
 class NativeDisplay;
 class SexyAppBase;
-struct TextureData;
 
 class MemoryImage : public Image
 {
 public:
 	std::unique_ptr<uint32_t[]>		mBits;
 	int						mBitsChangedCount;
-	TextureData*			mRenderData;
-	uint32_t				mRenderFlags;	// see GLInterface.h for possible values
 
 	std::unique_ptr<uint32_t[]>		mColorTable;
 	std::unique_ptr<uint8_t[]>		mColorIndices;
@@ -124,11 +121,15 @@ public:
 	void					BltF(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Rect &theClipRect, const Color& theColor, int theDrawMode) override;
 	void					BltRotated(Image* theImage, float theX, float theY, const Rect &theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, double theRot, float theRotCenterX, float theRotCenterY) override;
 	void					StretchBlt(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, bool fastStretch) override;
+	using Image::BltMatrix;
 	void					BltMatrix(Image* theImage, float x, float y, const SexyMatrix3 &theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect &theSrcRect, bool blend) override;
 	void					BltTrianglesTex(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles, const Rect& theClipRect, const Color &theColor, int theDrawMode, float tx, float ty, bool blend) override;
 
 	virtual void			SetImageMode(bool hasTrans, bool hasAlpha);
 	virtual void			SetVolatile(bool isVolatile);
+	void					SetSamplingMode(ImageSamplingMode theMode) override;
+	void					SetColorPreference(ImageColorPreference thePreference) override;
+	void					SetMemoryPreference(ImageMemoryPreference thePreference) override;
 
 	virtual bool			Palletize();
 };

@@ -52,8 +52,8 @@ enum ParticleFlags : int32_t
 	PARTICLE_DIE_IF_OVERLOADED,         // the particle system fails to be created when overloaded
 	PARTICLE_ADDITIVE,                  // always rendered in additive mode
 	PARTICLE_FULLSCREEN,                // rendered as a screen-filling rect
-	PARTICLE_SOFTWARE_ONLY,             // rendered only without 3D acceleration
-	PARTICLE_HARDWARE_ONLY              // rendered only with 3D acceleration
+	PARTICLE_SOFTWARE_ONLY,             // skipped by the hardware-only renderer
+	PARTICLE_HARDWARE_ONLY              // accepted by the hardware-only renderer
 };
 
 enum ParticleFieldType : int32_t

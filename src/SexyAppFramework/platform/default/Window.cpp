@@ -21,13 +21,10 @@
 
 #include <SDL3/SDL.h>
 
-#include <memory>
-#include <utility>
-
 #include "SexyAppBase.h"
-#include "graphics/GLInterface.h"
-#include "graphics/GLImage.h"
-#include "graphics/GLPlatform.h"
+#include "graphics/RenderBootstrap.h"
+#include "graphics/RenderInterface.h"
+#include "graphics/RenderImage.h"
 #include "widget/WidgetManager.h"
 #include "misc/Log.h"
 
@@ -65,73 +62,15 @@ void SexyAppBase::MakeWindow()
 			return;
 		}
 
-		SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE
-			| SDL_WINDOW_HIGH_PIXEL_DENSITY | (!mIsWindowed ? SDL_WINDOW_FULLSCREEN : 0);
-
-		// Try OpenGL ES 2.0 first (Linux, most Windows drivers, ANGLE, etc.)
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-
-		SDLWindowPtr window(SDL_CreateWindow(mTitle.c_str(), mWidth, mHeight, winFlags), &SDL_DestroyWindow);
-		SDLGLContextPtr context(nullptr, &SDL_GL_DestroyContext);
-
-		if (window)
-			context.reset(SDL_GL_CreateContext(window.get()));
-
-#if defined(__ANDROID__) || defined(SDL_PLATFORM_IOS)
-		// EGL/EAGL surface may be transiently unavailable on mobile
-		for (int retry = 0; !context && window && retry < 20; retry++)
+		if (!InitializeRenderPlatform(this))
 		{
-			SDL_Delay(100);
-			SDL_PumpEvents();
-			context.reset(SDL_GL_CreateContext(window.get()));
-		}
-		if (!context)
-		{
-			Sexy::LogErrorLn("Failed to create OpenGL ES context: {}", SDL_GetError());
-			return;
-		}
-#else
-		// Fallback: desktop GL 2.1 compatibility (macOS, old Windows drivers, etc.)
-		if (!context)
-		{
-			window.reset();
-
-			SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
-			SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-			SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-
-			window.reset(SDL_CreateWindow(mTitle.c_str(), mWidth, mHeight, winFlags));
-
-			if (window)
-				context.reset(SDL_GL_CreateContext(window.get()));
-
-			if (!context)
-			{
-				Sexy::LogErrorLn("Failed to create any OpenGL context: {}", SDL_GetError());
-				return;
-			}
-
-			gDesktopGLFallback = true;
-		}
-#endif
-
-		SDL_GL_SetSwapInterval(1);
-
-		mWindow = std::move(window);
-		mContext = std::move(context);
-	}
-
-	if (mGLInterface == nullptr)
-	{
-		mGLInterface = std::make_unique<GLInterface>(this);
-		if (!InitGLInterface())
-		{
-			mGLInterface = nullptr;
+			LogErrorLn("Failed to initialize the rendering window");
 			return;
 		}
 	}
+
+	if (mRenderInterface == nullptr)
+		return;
 
 	bool isActive = mActive;
 	mActive = !!(SDL_GetWindowFlags(mWindow.get()) & SDL_WINDOW_INPUT_FOCUS);
@@ -152,9 +91,9 @@ void SexyAppBase::MakeWindow()
 
 	ReInitImages();
 
-	mWidgetManager->mImage = mGLInterface->GetScreenImage();
+	mWidgetManager->mImage = mRenderInterface->GetScreenImage();
 	mWidgetManager->MarkAllDirty();
 
-	mGLInterface->UpdateViewport();
-	mWidgetManager->Resize(mScreenBounds, mGLInterface->mPresentationRect);
+	mRenderInterface->UpdateViewport();
+	mWidgetManager->Resize(mScreenBounds, mRenderInterface->mPresentationRect);
 }

@@ -23,8 +23,8 @@
 #include <unordered_map>
 
 #include "SexyAppBase.h"
-#include "graphics/GLInterface.h"
-#include "graphics/GLImage.h"
+#include "graphics/RenderInterface.h"
+#include "graphics/RenderImage.h"
 #include "widget/WidgetManager.h"
 
 using namespace Sexy;

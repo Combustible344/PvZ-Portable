@@ -25,7 +25,6 @@
 #include "Graphics.h"
 #include "Image.h"
 #include "Font.h"
-#include "GLImage.h"
 #include "misc/Rect.h"
 #include "misc/Debug.h"
 #include "misc/SexyMatrix.h"
@@ -54,7 +53,6 @@ void GraphicsState::CopyStateFrom(const GraphicsState* theState)
 	mScaleY = theState->mScaleY;
 	mScaleOrigX = theState->mScaleOrigX;
 	mScaleOrigY = theState->mScaleOrigY;
-	mIs3D = theState->mIs3D;
 }
 
 Graphics::Graphics(const Graphics& theGraphics)
@@ -81,11 +79,6 @@ Graphics::Graphics(Image* theDestImage)
 	if (mDestImage == nullptr)
 	{
 		mDestImage = &mStaticImage;
-		mIs3D = false;
-	}
-	else
-	{
-		mIs3D = GLImage::Check3D(theDestImage);
 	}
 
 	mClipRect = Rect(0, 0, mDestImage->GetWidth(), mDestImage->GetHeight());
@@ -174,6 +167,11 @@ void Graphics::SetLinearBlend(bool linear)
 bool Graphics::GetLinearBlend()
 {
 	return mLinearBlend;
+}
+
+bool Graphics::SupportsMixedBlend() const
+{
+	return mDestImage != nullptr && mDestImage->SupportsMixedBlend();
 }
 
 void Graphics::ClearRect(int theX, int theY, int theWidth, int theHeight)
@@ -514,7 +512,7 @@ void Graphics::DrawImageMatrix(Image* theImage, const SexyMatrix3 &theMatrix, co
 
 void Graphics::DrawImageTransformHelper(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x, float y, bool useFloat)
 {
-	if (theTransform.mComplex || (GLImage::Check3D(mDestImage) && useFloat))
+	if (theTransform.mComplex || (mDestImage->IsHardwareAccelerated() && useFloat))
 	{
 		DrawImageMatrix(theImage,theTransform.GetMatrix(),theSrcRect,x,y);
 		return;

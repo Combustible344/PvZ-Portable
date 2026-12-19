@@ -22,8 +22,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef PVZP_SEXYAPPFRAMEWORK_GRAPHICS_GLIMAGE_H
-#define PVZP_SEXYAPPFRAMEWORK_GRAPHICS_GLIMAGE_H
+#ifndef PVZP_SEXYAPPFRAMEWORK_GRAPHICS_RENDERIMAGE_H
+#define PVZP_SEXYAPPFRAMEWORK_GRAPHICS_RENDERIMAGE_H
 #include <cstdint>
 
 #include "MemoryImage.h"
@@ -31,26 +31,22 @@
 namespace Sexy
 {
 
-class GLInterface;
+class RenderInterface;
 class SysFont;
 
-class GLImage : public MemoryImage
+class RenderImage : public MemoryImage
 {
 protected:
 	friend class			SysFont;
 
 public:
-	GLInterface*			mGLInterface;
-
-public:
-	static bool				Check3D(Image *theImage);
-
-public:
-	GLImage();
-	GLImage(GLInterface* theGLInterface);
-	~GLImage() override;
+	RenderImage();
+	RenderImage(RenderInterface* theRenderInterface);
+	~RenderImage() override;
 
 	void					Create(int theWidth, int theHeight) override;
+	bool					IsHardwareAccelerated() const override;
+	bool					SupportsMixedBlend() const override;
 
 	void					FillRect(const Rect& theRect, const Color& theColor, int theDrawMode) override;
 	void					DrawLine(double theStartX, double theStartY, double theEndX, double theEndY, const Color& theColor, int theDrawMode) override;
@@ -59,14 +55,19 @@ public:
 	void					BltRotated(Image* theImage, float theX, float theY, const Rect &theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, double theRot, float theRotCenterX, float theRotCenterY) override;
 	void					StretchBlt(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, bool fastStretch) override;
 	void					BltMatrix(Image* theImage, float x, float y, const SexyMatrix3 &theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect &theSrcRect, bool blend) override;
+	void					BltMatrix(Image* theImage, float x, float y, const SexyMatrix3 &theMatrix, const Rect* theClipRect, const Color& theColor, int theDrawMode, const Rect &theSrcRect, bool blend) override;
 	void					BltTrianglesTex(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles, const Rect& theClipRect, const Color &theColor, int theDrawMode, float tx, float ty, bool blend) override;
+	void					BltTrianglesTexMixed(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles, const Rect& theClipRect, const Color &theColor, const uint8_t* theDrawModes, float tx, float ty, bool blend) override;
 
 	void					BltMirror(Image* theImage, int theX, int theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode, bool linearFilter = true) override;
 	void					StretchBltMirror(Image* theImage, const Rect& theDestRectOrig, const Rect& theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, bool fastStretch) override;
 
 	void					PurgeBits() override;
+
+private:
+	RenderInterface*		mRenderInterface;
 };
 
 }
 
-#endif // PVZP_SEXYAPPFRAMEWORK_GRAPHICS_GLIMAGE_H
+#endif // PVZP_SEXYAPPFRAMEWORK_GRAPHICS_RENDERIMAGE_H

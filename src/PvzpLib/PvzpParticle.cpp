@@ -26,7 +26,8 @@
 #include "EffectSystem.h"
 #include "../GameConstants.h"
 #include "graphics/Graphics.h"
-#include "graphics/GLInterface.h"
+#include "graphics/MemoryImage.h"
+#include "misc/SexyMatrix.h"
 #include <algorithm>
 #include <format>
 #include <memory>
@@ -197,7 +198,7 @@ bool PvzpParticleLoadADef(PvzpParticleDefinition* theParticleDef, const char* th
 			FloatTrackSetDefault(aDef.mClipRight, 0.0f);
 			FloatTrackSetDefault(aDef.mAnimationRate, 0.0f);
 			if (aDef.mImage)
-				reinterpret_cast<MemoryImage*>(aDef.mImage)->mRenderFlags |= RenderImageFlags::RenderImageFlag_MinimizeNumSubdivisions;
+				aDef.mImage->SetMemoryPreference(ImageMemoryPreference::FavorFewerTextures);
 		}
 		return true;
 	}
@@ -1063,9 +1064,8 @@ void PvzpParticleSystem::Draw(Graphics* g)
 
 void PvzpParticleEmitter::Draw(Graphics* g)
 {
-	bool aHardWare = gSexyAppBase->Is3DAccelerated();
-	if ((TestBit(mEmitterDef->mParticleFlags, static_cast<int>(ParticleFlags::PARTICLE_SOFTWARE_ONLY)) && aHardWare) ||
-		(TestBit(mEmitterDef->mParticleFlags, static_cast<int>(ParticleFlags::PARTICLE_HARDWARE_ONLY)) && !aHardWare))
+	// Hardware rendering is the only mode; software-only emitters are skipped.
+	if (TestBit(mEmitterDef->mParticleFlags, static_cast<int>(ParticleFlags::PARTICLE_SOFTWARE_ONLY)))
 		return;
 
 	PvzpTriangleGroup aTriangleGroup;

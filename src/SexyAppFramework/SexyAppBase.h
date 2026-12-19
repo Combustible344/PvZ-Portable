@@ -52,9 +52,9 @@ namespace Sexy
 {
 
 class WidgetManager;
-class GLInterface;
+class RenderInterface;
 class Image;
-class GLImage;
+class RenderImage;
 class Widget;
 class SoundManager;
 class _Font;
@@ -196,8 +196,8 @@ public:
 	bool					mAllowMonitorPowersave;
 	bool					mFullScreenPageFlip;
 	bool					mTabletPC;
-	MemoryImageSet			mMemoryImageSet; // must outlive mGLInterface: ~GLImage -> RemoveMemoryImage()
-	std::unique_ptr<GLInterface>	mGLInterface;
+	MemoryImageSet			mMemoryImageSet; // must outlive mRenderInterface: ~RenderImage -> RemoveMemoryImage()
+	std::unique_ptr<RenderInterface>	mRenderInterface;
 	bool					mAlphaDisabled;
 	std::unique_ptr<SoundManager>	mSoundManager; // mMusicInterface must be destroyed before this
 	std::unique_ptr<MusicInterface>	mMusicInterface;
@@ -433,8 +433,8 @@ public:
 	virtual void			Start();
 	void					LogPerfStats();
 	virtual void			Init();
-	virtual void			PreGLInterfaceInitHook();
-	virtual void			PostGLInterfaceInitHook();
+	virtual void			PreRenderInterfaceInitHook();
+	virtual void			PostRenderInterfaceInitHook();
 	virtual bool			ChangeDirHook(const char *theIntendedPath);
 	virtual void			PlaySample(intptr_t theSoundNum);
 	virtual void			PlaySample(intptr_t theSoundNum, int thePan);
@@ -459,8 +459,8 @@ public:
 	void					SetCursor(int theCursorNum);
 	int						GetCursor();
 	void					EnableCustomCursors(bool enabled);
-	virtual GLImage*		GetImage(const std::string& theFileName, bool commitBits = true, uint32_t theAlphaComposeColor = 0xFFFFFF);
-	virtual SharedImageRef	SetSharedImage(const std::string& theFileName, const std::string& theVariant, GLImage* theImage, bool* isNew);
+	virtual RenderImage*		GetImage(const std::string& theFileName, bool commitBits = true, uint32_t theAlphaComposeColor = 0xFFFFFF);
+	virtual SharedImageRef	SetSharedImage(const std::string& theFileName, const std::string& theVariant, RenderImage* theImage, bool* isNew);
 	virtual SharedImageRef	GetSharedImage(const std::string& theFileName, const std::string& theVariant = "", bool* isNew = nullptr, uint32_t theAlphaComposeColor = 0xFFFFFF);
 
 	void					CleanSharedImages();
@@ -470,11 +470,11 @@ public:
 	void					PrecacheNative(MemoryImage* theImage);
 	void					SetCursorImage(int theCursorNum, Image* theImage);
 
-	GLImage*				CreateCrossfadeImage(Image* theImage1, const Rect& theRect1, Image* theImage2, const Rect& theRect2, double theFadeFactor);
+	RenderImage*				CreateCrossfadeImage(Image* theImage1, const Rect& theRect1, Image* theImage2, const Rect& theRect2, double theFadeFactor);
 	void					ColorizeImage(Image* theImage, const Color& theColor);
-	GLImage*				CreateColorizedImage(Image* theImage, const Color& theColor);
-	GLImage*				CopyImage(Image* theImage, const Rect& theRect);
-	GLImage*				CopyImage(Image* theImage);
+	RenderImage*				CreateColorizedImage(Image* theImage, const Color& theColor);
+	RenderImage*				CopyImage(Image* theImage, const Rect& theRect);
+	RenderImage*				CopyImage(Image* theImage);
 	void					MirrorImage(Image* theImage);
 	void					FlipImage(Image* theImage);
 	void					RotateImageHue(Sexy::MemoryImage *theImage, int theDelta);
@@ -487,8 +487,7 @@ public:
 	void					RemoveMemoryImage(MemoryImage* theMemoryImage);
 	void					Remove3DData(MemoryImage* theMemoryImage);
 	virtual void			SwitchScreenMode();
-	virtual void			SwitchScreenMode(bool wantWindowed);
-	virtual void			SwitchScreenMode(bool wantWindowed, bool is3d, bool force = false);
+	virtual void			SwitchScreenMode(bool wantWindowed, bool force = false);
 	bool					IsFullscreen() const;
 	void					SetFullscreen(bool theFullscreen);
 	virtual void			SetAlphaDisabled(bool isDisabled);
@@ -514,11 +513,6 @@ public:
 	bool					StartTextInput(std::string& theInput); // set theInput and return true if using soft keyboard capability and user pressed OK (e.g. Switch libnx swkbd)
 	void					StopTextInput();
 	void					SetTextInputRect(const Rect& theRect); // caret rect in logical coords; anchors the IME UI (candidate window, keyboard pan)
-	bool					Is3DAccelerated() { return true; }
-	bool					Is3DAccelerationSupported();
-	bool					Is3DAccelerationRecommended();
-	void					Set3DAcclerated(bool is3D, bool reinit = true);
-	virtual void			Done3dTesting();
 	virtual std::string		NotifyCrashHook(); // return file name that you want to upload
 
 	virtual bool			DrawDirtyStuff();
@@ -579,7 +573,7 @@ public:
 	bool					ShouldYieldWebFrame(uint32_t theStartTick) const;
 #endif
 	virtual bool			UpdateApp();
-	bool					InitGLInterface();
+	bool					InitRenderInterface();
 	void					ClearUpdateBacklog(bool relaxForASecond = false);
 	bool					IsScreenSaver();
 	virtual bool			AppCanRestore();

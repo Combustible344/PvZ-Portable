@@ -326,7 +326,7 @@ public:
 	bool					CanDoPinataMode();
 	bool					CanDoDanceMode();
 	bool					CanDoDaisyMode();
-	void							SwitchScreenMode(bool wantWindowed, bool is3d, bool force = false) override;
+	void							SwitchScreenMode(bool wantWindowed, bool force = false) override;
 	static void			CenterDialog(Dialog* theDialog, int theWidth, int theHeight);
 };
 

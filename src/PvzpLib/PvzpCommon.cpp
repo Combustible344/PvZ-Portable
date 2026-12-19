@@ -23,6 +23,7 @@
 #include "PvzpList.h"
 #include <algorithm>
 #include <memory>
+#include <unordered_set>
 #include <utility>
 #include "PvzpDebug.h"
 #include "PvzpLog.h"
@@ -35,13 +36,11 @@
 #include "PvzpStringFile.h"
 #include "../GameConstants.h"
 #include "graphics/Font.h"
-#include "graphics/GLImage.h"
 #include "graphics/Graphics.h"
 #include "graphics/ImageFont.h"
 #include "graphics/MemoryImage.h"
 #include "misc/PerfTimer.h"
 #include "misc/SexyMatrix.h"
-#include "graphics/GLInterface.h"
 
 void Pvzp_SWTri_AddAllDrawTriFuncs()
 {
@@ -654,54 +653,40 @@ void SexyMatrix3ExtractScale(const SexyMatrix3& m, float& theScaleX, float& theS
 	}
 }
 
+namespace
+{
+// Images loaded through the definition/resource paths that have not been
+// sanded yet. Keeping this renderer-independent state on the game side avoids
+// exposing a transient game flag through MemoryImage's renderer fields.
+std::unordered_set<const Image*> gPendingAlphaSanding;
+}
+
 void PvzpMarkImageForSanding(Image* theImage)
 {
-	((MemoryImage*)theImage)->mRenderFlags |= RENDERIMAGEFLAG_SANDING;
+	if (theImage != nullptr)
+		gPendingAlphaSanding.insert(theImage);
 }
 
 void PvzpSandImageIfNeeded(Image* theImage)
 {
-	MemoryImage* aImage = (MemoryImage*)theImage;
-	/*if (TestBit(aImage->mRenderFlags, RENDERIMAGEFLAG_SANDING))*/ // UB shift by a billion
-	if (aImage->mRenderFlags & RENDERIMAGEFLAG_SANDING)
+	if (gPendingAlphaSanding.erase(theImage) > 0)
 	{
 		FixPixelsOnAlphaEdgeForBlending(theImage);
-		((MemoryImage*)theImage)->mRenderFlags &= ~RENDERIMAGEFLAG_SANDING; // Unset the sanding flag
-		//SetBit((unsigned int&)aImage->mRenderFlags, RENDERIMAGEFLAG_SANDING, false);  // Also UB!?!
 	}
 }
 
 void PvzpBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect)
 {
-	float aOffsetX = 0.0f;
-	float aOffsetY = 0.0f;
-	if (gSexyAppBase->Is3DAccelerated())
-	{
-		aOffsetX -= 0.5f;
-		aOffsetY -= 0.5f;
-	}
-	else if (theDrawMode == Graphics::DRAWMODE_ADDITIVE)
-	{
-		gPvzpTriangleDrawAdditive = true;
-	}
+	float aOffsetX = -0.5f;
+	float aOffsetY = -0.5f;
 
 	PvzpSandImageIfNeeded(theImage);
 
-	if (theClipRect.mX != 0 || theClipRect.mY != 0 || theClipRect.mWidth != BOARD_WIDTH || theClipRect.mHeight != BOARD_HEIGHT)
-	{
-		g->mDestImage->BltMatrix(theImage, aOffsetX, aOffsetY, theTransform, theClipRect, theColor, theDrawMode, theSrcRect, g->mLinearBlend);
-	}
-	else if (GLImage::Check3D(g->mDestImage))
-	{
-		theImage->mDrawn = true;
-		GLInterface* aInterface = ((GLImage*)g->mDestImage)->mGLInterface;
-		aInterface->BltTransformed(theImage, nullptr, theColor, theDrawMode, theSrcRect, theTransform, g->mLinearBlend, aOffsetX, aOffsetY, true);
-	}
-	else
-	{
-		Rect aBufFixClipRect(0, 0, BOARD_WIDTH + 1, BOARD_HEIGHT + 1);
-		g->mDestImage->BltMatrix(theImage, aOffsetX, aOffsetY, theTransform, aBufFixClipRect, theColor, theDrawMode, theSrcRect, g->mLinearBlend);
-	}
+	const bool aFullBoardClip = theClipRect.mX == 0 && theClipRect.mY == 0
+		&& theClipRect.mWidth == BOARD_WIDTH && theClipRect.mHeight == BOARD_HEIGHT;
+	g->mDestImage->BltMatrix(theImage, aOffsetX, aOffsetY, theTransform,
+		aFullBoardClip ? nullptr : &theClipRect,
+		theColor, theDrawMode, theSrcRect, g->mLinearBlend);
 
 	gPvzpTriangleDrawAdditive = false;
 }
@@ -1094,7 +1079,7 @@ bool PvzpResourceManager::PvzpLoadNextResource()
 		case ResType_Image:
 		{
 			ImageRes* anImageRes = (ImageRes*)aRes;
-			if ((GLImage*)anImageRes->mImage != nullptr)
+			if (static_cast<Image*>(anImageRes->mImage) != nullptr)
 			{
 				mCurResGroupListItr++;
 				continue;

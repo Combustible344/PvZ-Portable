@@ -226,6 +226,22 @@ void Image::FillRect(const Rect&, const Color&, int){}
 
 void Image::ClearRect(const Rect&){}
 
+bool Image::IsHardwareAccelerated() const
+{
+	return false;
+}
+
+bool Image::SupportsMixedBlend() const
+{
+	return false;
+}
+
+void Image::SetSamplingMode(ImageSamplingMode){}
+
+void Image::SetColorPreference(ImageColorPreference){}
+
+void Image::SetMemoryPreference(ImageMemoryPreference){}
+
 
 void Image::DrawRect(const Rect& theRect, const Color& theColor, int theDrawMode)
 {
@@ -241,6 +257,36 @@ void Image::BltF(Image*, float, float, const Rect&, const Rect&, const Color&, i
 void Image::BltRotated(Image*, float, float, const Rect &, const Rect&, const Color&, int, double, float, float){}
 void Image::StretchBlt(Image*, const Rect&, const Rect&, const Rect&, const Color&, int, bool){}
 void Image::BltMatrix(Image*, float, float, const SexyMatrix3&, const Rect&, const Color&, int, const Rect&, bool){}
+void Image::BltMatrix(Image* theImage, float x, float y, const SexyMatrix3& theMatrix, const Rect* theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect, bool blend)
+{
+	// CPU images use the historical one-pixel border guard when no explicit
+	// clip rectangle is supplied so transformed quads at the edge are not cut.
+	const Rect aClipRect = theClipRect != nullptr ? *theClipRect : Rect(0, 0, mWidth + 1, mHeight + 1);
+	BltMatrix(theImage, x, y, theMatrix, aClipRect, theColor, theDrawMode, theSrcRect, blend);
+}
 void Image::BltTrianglesTex(Image*, const TriVertex (*)[3], int, const Rect&, const Color &, int, float, float, bool){}
+void Image::BltTrianglesTexMixed(Image* theTexture, const TriVertex theVertices[][3], int theNumTriangles, const Rect& theClipRect, const Color& theColor, const uint8_t* theDrawModes, float tx, float ty, bool blend)
+{
+	if (theTexture == nullptr || theNumTriangles <= 0)
+		return;
+	if (theDrawModes == nullptr)
+	{
+		BltTrianglesTex(theTexture, theVertices, theNumTriangles, theClipRect, theColor, Graphics::DRAWMODE_NORMAL, tx, ty, blend);
+		return;
+	}
+
+	// CPU fallback: replay contiguous runs with the same draw mode. The GPU
+	// front end can mix modes inside one batch instead.
+	theTexture->mDrawn = true;
+	int aRunStart = 0;
+	while (aRunStart < theNumTriangles)
+	{
+		int aRunEnd = aRunStart + 1;
+		while (aRunEnd < theNumTriangles && theDrawModes[aRunEnd] == theDrawModes[aRunStart])
+			aRunEnd++;
+		BltTrianglesTex(theTexture, theVertices + aRunStart, aRunEnd - aRunStart, theClipRect, theColor, theDrawModes[aRunStart], tx, ty, blend);
+		aRunStart = aRunEnd;
+	}
+}
 void Image::BltMirror(Image*, int, int, const Rect&, const Color&, int, bool){}
 void Image::StretchBltMirror(Image*, const Rect&, const Rect&, const Rect&, const Color&, int, bool){}

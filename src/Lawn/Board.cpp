@@ -7399,8 +7399,7 @@ void Board::UpdateFog()
 
 void Board::DrawFog(Graphics* g)
 {
-	bool aIs3DAccelerated = mApp->Is3DAccelerated();
-	Image* aImageFog = aIs3DAccelerated ? Sexy::IMAGE_FOG : Sexy::IMAGE_FOG_SOFTWARE;
+	Image* aImageFog = Sexy::IMAGE_FOG;
 	// the fog animation uses 900- and 500-frame periods; mod by their lcm (4500) to avoid float precision loss on large counters
 	constexpr uint32_t FOG_ANIM_PERIOD = 4500;
 	float aTime = static_cast<float>(mMainCounter % FOG_ANIM_PERIOD) * PI * 2;
@@ -7424,14 +7423,6 @@ void Board::DrawFog(Graphics* g)
 
 			int aColorVariant = 255 - aCelLook * 1.5 - aMotion * 1.5;
 			int aLightnessVariant = 255 - aCelLook - aMotion;
-			if (!aIs3DAccelerated)
-			{
-				aPosX += 10;
-				aPosY += 3;
-				aCelCol = aCelLook % Sexy::IMAGE_FOG_SOFTWARE->mNumCols;
-				aColorVariant = 255;
-				aLightnessVariant = 255;
-			}
 
 			g->SetColor(Color(aColorVariant, aColorVariant, aLightnessVariant, aFadeAmount));
 			g->DrawImageCel(aImageFog, aPosX, aPosY, aCelCol, 0);
@@ -8487,7 +8478,7 @@ void Board::KeyChar(char theChar)
 
 	if (theChar == '%')
 	{
-		mApp->SwitchScreenMode(!mApp->IsFullscreen(), !mApp->Is3DAccelerated(), false);
+		mApp->SwitchScreenMode(!mApp->IsFullscreen());
 	}
 	if (theChar == 'M')
 	{

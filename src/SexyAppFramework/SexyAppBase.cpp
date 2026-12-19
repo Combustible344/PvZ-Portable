@@ -61,8 +61,8 @@
 #include "misc/Debug.h"
 #include "misc/Log.h"
 #include "misc/KeyCodes.h"
-#include "graphics/GLInterface.h"
-#include "graphics/GLImage.h"
+#include "graphics/RenderInterface.h"
+#include "graphics/RenderImage.h"
 #include "graphics/MemoryImage.h"
 #include "widget/Dialog.h"
 #include "imagelib/ImageLib.h"
@@ -1402,7 +1402,7 @@ void SexyAppBase::Redraw(Rect* theClipRect)
 	if (gScreenSaverActive)
 		return;
 
-	mGLInterface->Redraw(theClipRect);
+	mRenderInterface->Redraw(theClipRect);
 }
 
 bool SexyAppBase::DrawDirtyStuff()
@@ -1824,10 +1824,6 @@ void SexyAppBase::CloseRequestAsync()
 		mManualShutdown = true;
 }
 
-void SexyAppBase::Done3dTesting()
-{
-}
-
 // return file name that you want to upload
 std::string	SexyAppBase::NotifyCrashHook()
 {
@@ -1838,7 +1834,7 @@ void SexyAppBase::DeleteNativeImageData()
 {
 	std::vector<MemoryImage*> imagesToProcess;
 	{
-		std::scoped_lock anAutoCrit(mGLInterface->mCritSect);
+		std::scoped_lock anAutoCrit(mRenderInterface->mCritSect);
 		MemoryImageSet::iterator anItr = mMemoryImageSet.begin();
 		while (anItr != mMemoryImageSet.end())
 		{
@@ -1855,7 +1851,7 @@ void SexyAppBase::DeleteExtraImageData()
 {
 	std::vector<MemoryImage*> imagesToProcess;
 	{
-		std::scoped_lock anAutoCrit(mGLInterface->mCritSect);
+		std::scoped_lock anAutoCrit(mRenderInterface->mCritSect);
 		MemoryImageSet::iterator anItr = mMemoryImageSet.begin();
 		while (anItr != mMemoryImageSet.end())
 		{
@@ -1872,7 +1868,7 @@ void SexyAppBase::ReInitImages()
 {
 	std::vector<MemoryImage*> imagesToProcess;
 	{
-		std::scoped_lock anAutoCrit(mGLInterface->mCritSect);
+		std::scoped_lock anAutoCrit(mRenderInterface->mCritSect);
 		MemoryImageSet::iterator anItr = mMemoryImageSet.begin();
 		while (anItr != mMemoryImageSet.end())
 		{
@@ -1932,11 +1928,10 @@ void SexyAppBase::StartCursorThread()
 	// Cursor thread not implemented
 }
 
-void SexyAppBase::SwitchScreenMode(bool wantWindowed, bool is3d, bool force)
+void SexyAppBase::SwitchScreenMode(bool wantWindowed, bool force)
 {
 #if defined(SDL_PLATFORM_IOS) || (defined(__ANDROID__) && !defined(__TERMUX__)) || defined(__SWITCH__)
 	// Mobile/console platforms are always fullscreen; skip mode switching entirely.
-	Set3DAcclerated(is3d);
 	return;
 #endif
 
@@ -1947,12 +1942,8 @@ void SexyAppBase::SwitchScreenMode(bool wantWindowed, bool is3d, bool force)
 	if (aIsWindowed == wantWindowed && !force)
 	{
 		mIsWindowed = aIsWindowed;
-		Set3DAcclerated(is3d);
 		return;
 	}
-
-	// Set 3d acceleration preference
-	Set3DAcclerated(is3d,false);
 
 	// Always make the app windowed when playing demos, in order to
 	//  make it easier to track down bugs.  We place this after the
@@ -1980,14 +1971,9 @@ void SexyAppBase::SwitchScreenMode(bool wantWindowed, bool is3d, bool force)
 	mLastTime = static_cast<uint32_t>(SDL_GetTicks());
 }
 
-void SexyAppBase::SwitchScreenMode(bool wantWindowed)
-{
-	SwitchScreenMode(wantWindowed, Is3DAccelerated());
-}
-
 void SexyAppBase::SwitchScreenMode()
 {
-	SwitchScreenMode(mIsWindowed, Is3DAccelerated(), true);
+	SwitchScreenMode(mIsWindowed, true);
 }
 
 void SexyAppBase::SetAlphaDisabled(bool isDisabled)
@@ -1995,8 +1981,8 @@ void SexyAppBase::SetAlphaDisabled(bool isDisabled)
 	if (mAlphaDisabled != isDisabled)
 	{
 		mAlphaDisabled = isDisabled;
-		mGLInterface->SetVideoOnlyDraw(mAlphaDisabled);
-		mWidgetManager->mImage = mGLInterface->GetScreenImage();
+		mRenderInterface->SetVideoOnlyDraw(mAlphaDisabled);
+		mWidgetManager->mImage = mRenderInterface->GetScreenImage();
 		mWidgetManager->MarkAllDirty();
 	}
 }
@@ -2256,10 +2242,10 @@ bool SexyAppBase::ShouldYieldWebFrame(uint32_t theStartTick) const
 void SexyAppBase::EmscriptenMainLoopCallback()
 {
 	SexyAppBase* app = Sexy::gSexyAppBase;
-	if (app->mWindow != nullptr && app->mGLInterface != nullptr)
+	if (app->mWindow != nullptr && app->mRenderInterface != nullptr)
 	{
-		app->mGLInterface->UpdateViewport();
-		app->mWidgetManager->Resize(app->mScreenBounds, app->mGLInterface->mPresentationRect);
+		app->mRenderInterface->UpdateViewport();
+		app->mWidgetManager->Resize(app->mScreenBounds, app->mRenderInterface->mPresentationRect);
 	}
 	if (app->mShutdown)
 	{
@@ -2378,19 +2364,19 @@ bool SexyAppBase::UpdateApp()
 	}
 }
 
-bool SexyAppBase::InitGLInterface()
+bool SexyAppBase::InitRenderInterface()
 {
-	PreGLInterfaceInitHook();
+	PreRenderInterfaceInitHook();
 	DeleteNativeImageData();
-	const bool aResult = mGLInterface->Init();
+	const bool aResult = mRenderInterface->Init();
 	if (aResult)
 	{
-		mScreenBounds.mX = ( mWidth - mGLInterface->mWidth ) / 2;
-		mScreenBounds.mY = ( mHeight - mGLInterface->mHeight ) / 2;
-		mScreenBounds.mWidth = mGLInterface->mWidth;
-		mScreenBounds.mHeight = mGLInterface->mHeight;
-		mWidgetManager->Resize(mScreenBounds, mGLInterface->mPresentationRect);
-		PostGLInterfaceInitHook();
+		mScreenBounds.mX = ( mWidth - mRenderInterface->mWidth ) / 2;
+		mScreenBounds.mY = ( mHeight - mRenderInterface->mHeight ) / 2;
+		mScreenBounds.mWidth = mRenderInterface->mWidth;
+		mScreenBounds.mHeight = mRenderInterface->mHeight;
+		mWidgetManager->Resize(mScreenBounds, mRenderInterface->mPresentationRect);
+		PostRenderInterfaceInitHook();
 	}
 	return aResult;
 }
@@ -2810,11 +2796,11 @@ void SexyAppBase::PreDisplayHook()
 {
 }
 
-void SexyAppBase::PreGLInterfaceInitHook()
+void SexyAppBase::PreRenderInterfaceInitHook()
 {
 }
 
-void SexyAppBase::PostGLInterfaceInitHook()
+void SexyAppBase::PostRenderInterfaceInitHook()
 {
 }
 
@@ -2951,9 +2937,9 @@ void SexyAppBase::Init()
 
 	MakeWindow();
 
-	if (mGLInterface == nullptr)
+	if (mRenderInterface == nullptr)
 	{
-		Sexy::LogErrorLn("FATAL: Failed to create OpenGL interface.");
+		Sexy::LogErrorLn("FATAL: Failed to create render interface.");
 		mShutdown = true;
 		return;
 	}
@@ -3038,14 +3024,14 @@ void SexyAppBase::EnableCustomCursors(bool enabled)
 	EnforceCursor();
 }
 
-Sexy::GLImage* SexyAppBase::GetImage(const std::string& theFileName, bool commitBits, uint32_t theAlphaComposeColor)
+Sexy::RenderImage* SexyAppBase::GetImage(const std::string& theFileName, bool commitBits, uint32_t theAlphaComposeColor)
 {
 	std::unique_ptr<ImageLib::Image> aLoadedImage(ImageLib::GetImage(theFileName, true, theAlphaComposeColor));
 
 	if (aLoadedImage == nullptr)
 		return nullptr;
 
-	GLImage* anImage = new GLImage(mGLInterface.get());
+	RenderImage* anImage = new RenderImage(mRenderInterface.get());
 	const int aWidth = aLoadedImage->GetWidth();
 	const int aHeight = aLoadedImage->GetHeight();
 	anImage->AdoptBits(std::move(aLoadedImage->mBits), aWidth, aHeight, commitBits);
@@ -3058,7 +3044,7 @@ Sexy::GLImage* SexyAppBase::GetImage(const std::string& theFileName, bool commit
 	return anImage;
 }
 
-Sexy::GLImage* SexyAppBase::CreateCrossfadeImage(Sexy::Image* theImage1, const Rect& theRect1, Sexy::Image* theImage2, const Rect& theRect2, double theFadeFactor)
+Sexy::RenderImage* SexyAppBase::CreateCrossfadeImage(Sexy::Image* theImage1, const Rect& theRect1, Sexy::Image* theImage2, const Rect& theRect2, double theFadeFactor)
 {
 	MemoryImage* aMemoryImage1 = dynamic_cast<MemoryImage*>(theImage1);
 	MemoryImage* aMemoryImage2 = dynamic_cast<MemoryImage*>(theImage2);
@@ -3085,7 +3071,7 @@ Sexy::GLImage* SexyAppBase::CreateCrossfadeImage(Sexy::Image* theImage1, const R
 	int aWidth = theRect1.mWidth;
 	int aHeight = theRect1.mHeight;
 
-	GLImage* anImage = new GLImage(mGLInterface.get());
+	RenderImage* anImage = new RenderImage(mRenderInterface.get());
 	anImage->Create(aWidth, aHeight);
 
 	uint32_t* aDestBits = anImage->GetBits();
@@ -3182,14 +3168,14 @@ void SexyAppBase::ColorizeImage(Image* theImage, const Color& theColor)
 	aSrcMemoryImage->BitsChanged();
 }
 
-GLImage* SexyAppBase::CreateColorizedImage(Image* theImage, const Color& theColor)
+RenderImage* SexyAppBase::CreateColorizedImage(Image* theImage, const Color& theColor)
 {
 	MemoryImage* aSrcMemoryImage = dynamic_cast<MemoryImage*>(theImage);
 
 	if (aSrcMemoryImage == nullptr)
 		return nullptr;
 
-	GLImage* anImage = new GLImage(mGLInterface.get());
+	RenderImage* anImage = new RenderImage(mRenderInterface.get());
 
 	anImage->Create(theImage->GetWidth(), theImage->GetHeight());
 
@@ -3253,9 +3239,9 @@ GLImage* SexyAppBase::CreateColorizedImage(Image* theImage, const Color& theColo
 	return anImage;
 }
 
-GLImage* SexyAppBase::CopyImage(Image* theImage, const Rect& theRect)
+RenderImage* SexyAppBase::CopyImage(Image* theImage, const Rect& theRect)
 {
-	GLImage* anImage = new GLImage(mGLInterface.get());
+	RenderImage* anImage = new RenderImage(mRenderInterface.get());
 
 	anImage->Create(theRect.mWidth, theRect.mHeight);
 
@@ -3267,7 +3253,7 @@ GLImage* SexyAppBase::CopyImage(Image* theImage, const Rect& theRect)
 	return anImage;
 }
 
-GLImage* SexyAppBase::CopyImage(Image* theImage)
+RenderImage* SexyAppBase::CopyImage(Image* theImage)
 {
 	return CopyImage(theImage, Rect(0, 0, theImage->GetWidth(), theImage->GetHeight()));
 }
@@ -3471,7 +3457,7 @@ void SexyAppBase::RGBToHSL(const uint32_t* theSource, uint32_t* theDest, int the
 
 void SexyAppBase::PrecacheAdditive(MemoryImage* theImage)
 {
-	theImage->GetRLAdditiveData(mGLInterface.get());
+	theImage->GetRLAdditiveData(mRenderInterface.get());
 }
 
 void SexyAppBase::PrecacheAlpha(MemoryImage* theImage)
@@ -3481,7 +3467,7 @@ void SexyAppBase::PrecacheAlpha(MemoryImage* theImage)
 
 void SexyAppBase::PrecacheNative(MemoryImage* theImage)
 {
-	theImage->GetNativeAlphaData(mGLInterface.get());
+	theImage->GetNativeAlphaData(mRenderInterface.get());
 }
 
 
@@ -3579,15 +3565,15 @@ void SexyAppBase::SetMasterVolume(double theMasterVolume)
 
 void SexyAppBase::AddMemoryImage(MemoryImage* theMemoryImage)
 {
-	std::scoped_lock anAutoCrit(mGLInterface->mCritSect);
+	std::scoped_lock anAutoCrit(mRenderInterface->mCritSect);
 	mMemoryImageSet.insert(theMemoryImage);
 }
 
 void SexyAppBase::RemoveMemoryImage(MemoryImage* theMemoryImage)
 {
-	if (mGLInterface)
+	if (mRenderInterface)
 	{
-		std::scoped_lock anAutoCrit(mGLInterface->mCritSect);
+		std::scoped_lock anAutoCrit(mRenderInterface->mCritSect);
 		MemoryImageSet::iterator anItr = mMemoryImageSet.find(theMemoryImage);
 		if (anItr != mMemoryImageSet.end())
 			mMemoryImageSet.erase(anItr);
@@ -3598,27 +3584,12 @@ void SexyAppBase::RemoveMemoryImage(MemoryImage* theMemoryImage)
 
 void SexyAppBase::Remove3DData(MemoryImage* theMemoryImage)
 {
-	if (mGLInterface)
-		mGLInterface->Remove3DData(theMemoryImage);
+	if (mRenderInterface)
+		mRenderInterface->Remove3DData(theMemoryImage);
 }
 
 
-bool SexyAppBase::Is3DAccelerationSupported()
-{
-	return true;
-}
-
-bool SexyAppBase::Is3DAccelerationRecommended()
-{
-	return true;
-}
-
-void SexyAppBase::Set3DAcclerated([[maybe_unused]] bool is3D, [[maybe_unused]] bool reinit)
-{
-	// 3D acceleration toggle not implemented
-}
-
-SharedImageRef SexyAppBase::SetSharedImage(const std::string& theFileName, const std::string& theVariant, GLImage* theImage, bool* isNew)
+SharedImageRef SexyAppBase::SetSharedImage(const std::string& theFileName, const std::string& theVariant, RenderImage* theImage, bool* isNew)
 {
 	std::string anUpperFileName = StringToUpper(theFileName);
 	std::string anUpperVariant = StringToUpper(theVariant);
@@ -3626,8 +3597,8 @@ SharedImageRef SexyAppBase::SetSharedImage(const std::string& theFileName, const
 	std::pair<SharedImageMap::iterator, bool> aResultPair;
 	SharedImageRef aSharedImageRef;
 
-	if (mGLInterface != nullptr) {
-		std::scoped_lock anAutoCrit(mGLInterface->mCritSect);
+	if (mRenderInterface != nullptr) {
+		std::scoped_lock anAutoCrit(mRenderInterface->mCritSect);
 		aResultPair = mSharedImageMap.try_emplace(SharedImageMap::key_type(anUpperFileName, anUpperVariant));
 		aSharedImageRef = &aResultPair.first->second;
 	} else {
@@ -3654,8 +3625,8 @@ SharedImageRef SexyAppBase::GetSharedImage(const std::string& theFileName, const
 	std::pair<SharedImageMap::iterator, bool> aResultPair;
 	SharedImageRef aSharedImageRef;
 
-	if (mGLInterface != nullptr) {
-		std::scoped_lock anAutoCrit(mGLInterface->mCritSect);
+	if (mRenderInterface != nullptr) {
+		std::scoped_lock anAutoCrit(mRenderInterface->mCritSect);
 		aResultPair = mSharedImageMap.try_emplace(SharedImageMap::key_type(anUpperFileName, anUpperVariant));
 		aSharedImageRef = &aResultPair.first->second;
 	} else {
@@ -3670,7 +3641,7 @@ SharedImageRef SexyAppBase::GetSharedImage(const std::string& theFileName, const
 	{
 		// Leading '!' means create a blank image rather than loading from file
 		if ((theFileName.length() > 0) && (theFileName[0] == '!'))
-			aSharedImageRef.mSharedImage->mImage = new GLImage(mGLInterface.get());
+			aSharedImageRef.mSharedImage->mImage = new RenderImage(mRenderInterface.get());
 		else
 			aSharedImageRef.mSharedImage->mImage = GetImage(theFileName, false, theAlphaComposeColor);
 	}
@@ -3680,11 +3651,11 @@ SharedImageRef SexyAppBase::GetSharedImage(const std::string& theFileName, const
 
 void SexyAppBase::CleanSharedImages()
 {
-	if (mGLInterface == nullptr) return;
+	if (mRenderInterface == nullptr) return;
 
-	std::vector<GLImage*> imagesToDelete;
+	std::vector<RenderImage*> imagesToDelete;
 	{
-		std::scoped_lock anAutoCrit(mGLInterface->mCritSect);
+		std::scoped_lock anAutoCrit(mRenderInterface->mCritSect);
 
 		if (mCleanupSharedImages.load(std::memory_order_relaxed))
 		{
@@ -3710,19 +3681,19 @@ void SexyAppBase::CleanSharedImages()
 		}
 	}
 
-	for (GLImage* img : imagesToDelete)
+	for (RenderImage* img : imagesToDelete)
 		delete img;
 }
 
 void SexyAppBase::DiscardReloadableImageBits()
 {
 #ifdef PVZP_LOW_MEMORY
-	if (mGLInterface == nullptr || !Is3DAccelerated())
+	if (mRenderInterface == nullptr)
 		return;
 
 	std::vector<MemoryImage*> anImages;
 	{
-		std::scoped_lock anAutoCrit(mGLInterface->mCritSect);
+		std::scoped_lock anAutoCrit(mRenderInterface->mCritSect);
 		anImages.assign(mMemoryImageSet.begin(), mMemoryImageSet.end());
 	}
 	for (MemoryImage* anImage : anImages)

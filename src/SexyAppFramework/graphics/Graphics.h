@@ -59,7 +59,6 @@ public:
 	bool					mFastStretch;
 	bool					mWriteColoredString;
 	bool					mLinearBlend;
-	bool					mIs3D;
 
 public:
 	void					CopyStateFrom(const GraphicsState* theState);
@@ -108,6 +107,7 @@ public:
 
 	void					SetLinearBlend(bool linear); // for DrawImageMatrix, DrawImageTransform, etc...
 	bool					GetLinearBlend();
+	bool					SupportsMixedBlend() const;
 
 	void					FillRect(int theX, int theY, int theWidth, int theHeight);
 	void					FillRect(const Rect& theRect);
@@ -175,7 +175,6 @@ public:
 	int						DrawStringWordWrapped(std::string_view theLine, int theX, int theY, int theWrapWidth = 10000000, int theLineSpacing = -1, int theJustification = -1, int *theMaxWidth = nullptr); //works like DrawString but also word wraps
 	int						GetWordWrappedHeight(int theWidth, std::string_view theLine, int theLineSpacing = -1, int *theMaxWidth = nullptr);
 
-	bool					Is3D() { return mIs3D; }
 };
 
 class GraphicsStateGuard

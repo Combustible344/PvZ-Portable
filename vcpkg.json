@@ -5,6 +5,7 @@
     "libpng",
     "sdl3",
     "sdl3-mixer",
+    "vulkan-headers",
     "zlib"
   ]
 }

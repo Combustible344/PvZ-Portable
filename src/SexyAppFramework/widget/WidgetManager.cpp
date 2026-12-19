@@ -27,7 +27,7 @@
 #include "graphics/Graphics.h"
 #include "graphics/Image.h"
 #include "misc/KeyCodes.h"
-#include "graphics/GLImage.h"
+#include "graphics/RenderImage.h"
 #include "SexyAppBase.h"
 #include "misc/PerfTimer.h"
 #include "misc/Debug.h"
@@ -171,8 +171,8 @@ void WidgetManager::FlushDeferredOverlayWidgets(int theMaxPriority)
 					Graphics g(*mCurG);
 					g.Translate(-mMouseDestRect.mX, -mMouseDestRect.mY);
 					g.Translate(aWidget->mX, aWidget->mY);
-					g.SetFastStretch(!g.Is3D());
-					g.SetLinearBlend(g.Is3D());
+					g.SetFastStretch(false);
+					g.SetLinearBlend(true);
 
 					aWidget->DrawOverlay(&g, aPriority);
 					mDeferredOverlayWidgets[i].first = nullptr;
@@ -447,7 +447,6 @@ bool WidgetManager::DrawScreen()
 	{
 		Graphics g(aScrG);
 		g.Translate(-mMouseDestRect.mX, -mMouseDestRect.mY);
-		bool is3D = mApp->Is3DAccelerated();
 
 		WidgetList::iterator anItr = mWidgets.begin();
 		while (anItr != mWidgets.end())
@@ -460,8 +459,8 @@ bool WidgetManager::DrawScreen()
 			if ((aWidget->mDirty) && (aWidget->mVisible))
 			{
 				Graphics aClipG(g);
-				aClipG.SetFastStretch(!is3D);
-				aClipG.SetLinearBlend(is3D);
+				aClipG.SetFastStretch(false);
+				aClipG.SetLinearBlend(true);
 				aClipG.Translate(aWidget->mX, aWidget->mY);
 				aWidget->DrawAll(&aModalFlags, &aClipG);
 

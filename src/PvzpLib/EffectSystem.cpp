@@ -28,8 +28,6 @@
 #include "PvzpParticle.h"
 #include "EffectSystem.h"
 #include "../GameConstants.h"
-#include "graphics/GLImage.h"
-#include "graphics/GLInterface.h"
 #include "graphics/Graphics.h"
 
 EffectSystem* gEffectSystem = nullptr;
@@ -361,10 +359,7 @@ bool gPvzpTriangleDrawAdditive = false;
 // Mixed blending preserves screen RGB but not destination alpha. Offscreen targets may be sampled later.
 static bool CanMixTriangleDrawModes(Graphics* g)
 {
-	if (!GLImage::Check3D(g->mDestImage))
-		return false;
-	GLImage* anImage = (GLImage*)g->mDestImage;
-	return anImage == anImage->mGLInterface->GetScreenImage();
+	return g->SupportsMixedBlend();
 }
 
 PvzpTriangleGroup::PvzpTriangleGroup()
@@ -390,24 +385,13 @@ void PvzpTriangleGroup::DrawGroup(Graphics* g)
 {
 	if (mImage && mTriangleCount)
 	{
-		// without 3D acceleration, additive blending is messed up
-		if (!gSexyAppBase->Is3DAccelerated() && mDrawMode == Graphics::DRAWMODE_ADDITIVE)
-			gPvzpTriangleDrawAdditive = true;
 		PvzpSandImageIfNeeded(mImage);
 
-		if (GLImage::Check3D(g->mDestImage))
-		{
-			GLImage* anImage = (GLImage*)g->mDestImage;
-			mImage->mDrawn = true;
-			if (mHasMixedDrawModes)
-				anImage->mGLInterface->DrawTrianglesTexMixed(mVertArray, mTriangleCount, Color::White, mImage, mTriangleDrawModes, 0.0f, 0.0f, g->mLinearBlend);
-			else
-				anImage->mGLInterface->DrawTrianglesTex(mVertArray, mTriangleCount, Color::White, mDrawMode, mImage, 0.0f, 0.0f, g->mLinearBlend);
-		}
+		if (mHasMixedDrawModes)
+			g->mDestImage->BltTrianglesTexMixed(mImage, mVertArray, mTriangleCount,
+				Rect(0, 0, BOARD_WIDTH, BOARD_HEIGHT), Color::White, mTriangleDrawModes, 0.0f, 0.0f, g->mLinearBlend);
 		else
-		{
 			g->mDestImage->BltTrianglesTex(mImage, mVertArray, mTriangleCount, Rect(0, 0, BOARD_WIDTH, BOARD_HEIGHT), Color::White, mDrawMode, 0.0f, 0.0f, g->mLinearBlend);
-		}
 
 		mTriangleCount = 0;
 		mHasMixedDrawModes = false;
@@ -461,7 +445,7 @@ void PvzpTriangleGroup::AddTriangle(Graphics* g, Image* theImage, const SexyMatr
 	if (mTriangleCount + 2 <= MAX_TRIANGLES)
 	{
 		if ((
-				theClipRect.mX == 0 && theClipRect.mY == 0 && theClipRect.mWidth == BOARD_WIDTH && theClipRect.mHeight == BOARD_HEIGHT && gSexyAppBase->Is3DAccelerated()
+				theClipRect.mX == 0 && theClipRect.mY == 0 && theClipRect.mWidth == BOARD_WIDTH && theClipRect.mHeight == BOARD_HEIGHT
 			) || (
 				theClipRect.mX <= tp[0].x && theClipRect.mX + theClipRect.mWidth >= tp[0].x &&
 				theClipRect.mX <= tp[1].x && theClipRect.mX + theClipRect.mWidth >= tp[1].x &&

@@ -28,7 +28,7 @@
 #include "SexyAppBase.h"
 #include "MemoryImage.h"
 #include "FileSystem.h"
-#include "graphics/GLImage.h"
+#include "graphics/RenderImage.h"
 #include <algorithm>
 #include <mutex>
 #include <format>

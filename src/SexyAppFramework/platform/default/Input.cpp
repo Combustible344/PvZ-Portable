@@ -25,8 +25,8 @@
 #include <cmath>
 
 #include "SexyAppBase.h"
-#include "graphics/GLInterface.h"
-#include "graphics/GLImage.h"
+#include "graphics/RenderInterface.h"
+#include "graphics/RenderImage.h"
 #include "widget/WidgetManager.h"
 #include "misc/KeyCodes.h"
 
@@ -600,8 +600,8 @@ bool SexyAppBase::ProcessDeferredMessages()
 
 				case SDL_EVENT_WINDOW_RESIZED:
 				case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-					mGLInterface->UpdateViewport();
-					mWidgetManager->Resize(mScreenBounds, mGLInterface->mPresentationRect);
+					mRenderInterface->UpdateViewport();
+					mWidgetManager->Resize(mScreenBounds, mRenderInterface->mPresentationRect);
 					mWidgetManager->MarkAllDirty();
 					mHasPendingDraw = true;
 					break;
@@ -689,8 +689,8 @@ bool SexyAppBase::ProcessDeferredMessages()
 
 			case SDL_EVENT_WINDOW_RESIZED:
 			case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-				mGLInterface->UpdateViewport();
-				mWidgetManager->Resize(mScreenBounds, mGLInterface->mPresentationRect);
+				mRenderInterface->UpdateViewport();
+				mWidgetManager->Resize(mScreenBounds, mRenderInterface->mPresentationRect);
 				mWidgetManager->MarkAllDirty();
 				break;
 

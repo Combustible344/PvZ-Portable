@@ -19,6 +19,7 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <cmath>
 #include <memory>
 #include "PoolEffect.h"
 #include "../../LawnApp.h"
@@ -26,7 +27,6 @@
 #include "../../GameConstants.h"
 #include "../../PvzpLib/PvzpDebug.h"
 #include "graphics/Graphics.h"
-#include "graphics/GLInterface.h"
 
 constexpr const int CAUSTIC_IMAGE_WIDTH = 128;
 constexpr const int CAUSTIC_IMAGE_HEIGHT = 64;
@@ -47,7 +47,7 @@ void PoolEffect::PoolEffectInitialize()
 	mCausticImage->mBits = std::make_unique<uint32_t[]>(CAUSTIC_IMAGE_WIDTH * CAUSTIC_IMAGE_HEIGHT + 1);
 	mCausticImage->mHasTrans = true;
 	mCausticImage->mHasAlpha = true;
-	mCausticImage->mRenderFlags |= RenderImageFlag_Repeat;
+	mCausticImage->SetSamplingMode(ImageSamplingMode::Repeat);
 	memset(mCausticImage->mBits.get(), 0xFF, CAUSTIC_IMAGE_WIDTH * CAUSTIC_IMAGE_HEIGHT * 4); //4
 	mCausticImage->mBits[CAUSTIC_IMAGE_WIDTH * CAUSTIC_IMAGE_HEIGHT] = MEMORYCHECK_ID;
 
@@ -132,19 +132,6 @@ void PoolEffect::UpdateWaterEffect()
 
 void PoolEffect::PoolEffectDraw(Sexy::Graphics* g, bool theIsNight)
 {
-	if (!mApp->Is3DAccelerated())
-	{
-		//skip if using software rendering, never true in this port
-		if (theIsNight)
-		{
-			g->DrawImage(IMAGE_POOL_NIGHT, 34, 278);
-		}
-		else
-		{
-			g->DrawImage(IMAGE_POOL, 34, 278);
-		}
-		return;
-	}
 	//pool background
 	float aGridSquareX = IMAGE_POOL->GetWidth() / 15.0f;
 	float aGridSquareY = IMAGE_POOL->GetHeight() / 5.0f;

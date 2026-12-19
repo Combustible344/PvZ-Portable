@@ -44,7 +44,6 @@ class MemoryImage;
 //using namespace std;
 using namespace Sexy;
 
-constexpr const int RENDERIMAGEFLAG_SANDING = 0x1000;
 template <typename T> constexpr float DEG_TO_RAD(T deg) { return deg * 0.017453292f; }
 template <typename T> constexpr float RAD_TO_DEG(T rad) { return rad * 57.29578f; }
 

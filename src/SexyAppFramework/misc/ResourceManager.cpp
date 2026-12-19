@@ -33,8 +33,8 @@
 #include "FileSystem.h"
 #include "XMLParser.h"
 #include "sound/SoundManager.h"
-#include "graphics/GLImage.h"
-#include "graphics/GLInterface.h"
+#include "graphics/RenderImage.h"
+#include "graphics/RenderInterface.h"
 #include "graphics/ImageFont.h"
 #include "imagelib/ImageLib.h"
 //#define SEXY_PERF_ENABLED
@@ -336,8 +336,7 @@ bool ResourceManager::ParseImageResource(XMLElement &theElement)
 	aRes->mA4R4G4B4 = theElement.mAttributes.find("a4r4g4b4") != theElement.mAttributes.end();
 	aRes->mDDSurface = theElement.mAttributes.find("ddsurface") != theElement.mAttributes.end();
 	aRes->mPurgeBits = (theElement.mAttributes.find("nobits") != theElement.mAttributes.end()) ||
-		((mApp->Is3DAccelerated()) && (theElement.mAttributes.find("nobits3d") != theElement.mAttributes.end())) ||
-		((!mApp->Is3DAccelerated()) && (theElement.mAttributes.find("nobits2d") != theElement.mAttributes.end()));
+		theElement.mAttributes.find("nobits3d") != theElement.mAttributes.end();
 	aRes->mA8R8G8B8 = theElement.mAttributes.find("a8r8g8b8") != theElement.mAttributes.end();
 	aRes->mMinimizeSubdivisions = theElement.mAttributes.find("minsubdivide") != theElement.mAttributes.end();
 	aRes->mAutoFindAlpha = theElement.mAttributes.find("noalpha") == theElement.mAttributes.end();
@@ -652,7 +651,7 @@ bool ResourceManager::ReparseResourcesFile(const std::string& theFilename)
 	return aResult;
 }
 
-bool ResourceManager::LoadAlphaGridImage(ImageRes *theRes, GLImage *theImage)
+bool ResourceManager::LoadAlphaGridImage(ImageRes *theRes, RenderImage *theImage)
 {
 	ImageLib::Image* anAlphaImage = ImageLib::GetImage(theRes->mAlphaGridImage,true);
 	if (anAlphaImage==nullptr)
@@ -699,7 +698,7 @@ bool ResourceManager::LoadAlphaGridImage(ImageRes *theRes, GLImage *theImage)
 	return true;
 }
 
-bool ResourceManager::LoadAlphaImage(ImageRes *theRes, GLImage *theImage)
+bool ResourceManager::LoadAlphaImage(ImageRes *theRes, RenderImage *theImage)
 {
 	SEXY_PERF_BEGIN("ResourceManager::GetImage");
 	ImageLib::Image* anAlphaImage = ImageLib::GetImage(theRes->mAlphaImage,true);
@@ -740,9 +739,9 @@ bool ResourceManager::DoLoadImage(ImageRes *theRes)
 	bool isNew;
 	SharedImageRef aSharedImageRef = gSexyAppBase->GetSharedImage(theRes->mPath, theRes->mVariant, &isNew, theRes->mAlphaColor);
 
-	GLImage* aGLImage = (GLImage*) aSharedImageRef;
+	RenderImage* aRenderImage = (RenderImage*) aSharedImageRef;
 
-	if (aGLImage == nullptr)
+	if (aRenderImage == nullptr)
 		return Fail(std::format("Failed to load image: {}", theRes->mPath));
 
 	if (isNew)
@@ -760,43 +759,43 @@ bool ResourceManager::DoLoadImage(ImageRes *theRes)
 		}
 	}
 
-	aGLImage->CommitBits();
+	aRenderImage->CommitBits();
 	theRes->mImage = aSharedImageRef;
 #ifndef PVZP_LOW_MEMORY
-	aGLImage->mPurgeBits = theRes->mPurgeBits;
+	aRenderImage->mPurgeBits = theRes->mPurgeBits;
 #endif
 
 	if (theRes->mDDSurface)
 	{
 		SEXY_PERF_BEGIN("ResourceManager:DDSurface");
 
-		aGLImage->CommitBits();
+		aRenderImage->CommitBits();
 
-		if (!aGLImage->mHasAlpha)
+		if (!aRenderImage->mHasAlpha)
 		{
-			aGLImage->mPurgeBits = true;
+			aRenderImage->mPurgeBits = true;
 		}
 
 		SEXY_PERF_END("ResourceManager:DDSurface");
 	}
 
 	if (theRes->mA4R4G4B4)
-		aGLImage->mRenderFlags |= RenderImageFlag_UseA4R4G4B4;
+		aRenderImage->SetColorPreference(ImageColorPreference::LowColor);
 
 	if (theRes->mA8R8G8B8)
-		aGLImage->mRenderFlags |= RenderImageFlag_UseA8R8G8B8;
+		aRenderImage->SetColorPreference(ImageColorPreference::HighColor);
 
 	if (theRes->mMinimizeSubdivisions)
-		aGLImage->mRenderFlags |= RenderImageFlag_MinimizeNumSubdivisions;
+		aRenderImage->SetMemoryPreference(ImageMemoryPreference::FavorFewerTextures);
 
 	if (theRes->mAnimInfo.mAnimType != AnimType_None)
-		aGLImage->mAnimInfo = std::make_unique<AnimInfo>(theRes->mAnimInfo);
+		aRenderImage->mAnimInfo = std::make_unique<AnimInfo>(theRes->mAnimInfo);
 
-	aGLImage->mNumRows = theRes->mRows;
-	aGLImage->mNumCols = theRes->mCols;
+	aRenderImage->mNumRows = theRes->mRows;
+	aRenderImage->mNumCols = theRes->mCols;
 
-	if (aGLImage->mPurgeBits)
-		aGLImage->PurgeBits();
+	if (aRenderImage->mPurgeBits)
+		aRenderImage->PurgeBits();
 
 	ResourceLoadedHook(theRes);
 	return true;
@@ -814,7 +813,7 @@ SharedImageRef ResourceManager::LoadImage(const std::string &theName)
 		return nullptr;
 
 	ImageRes *aRes = (ImageRes*)anItr->second.get();
-	if ((GLImage*) aRes->mImage != nullptr)
+	if ((RenderImage*) aRes->mImage != nullptr)
 		return aRes->mImage;
 
 	if (aRes->mFromProgram)
@@ -956,7 +955,7 @@ bool ResourceManager::LoadNextResource()
 			case ResType_Image:
 			{
 				ImageRes *anImageRes = (ImageRes*)aRes;
-				if ((GLImage*)anImageRes->mImage!=nullptr)
+				if ((RenderImage*)anImageRes->mImage!=nullptr)
 					continue;
 
 				return DoLoadImage(anImageRes);

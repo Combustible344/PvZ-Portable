@@ -76,7 +76,7 @@ NewOptionsDialog::NewOptionsDialog(LawnApp* theApp, bool theFromGameSelector) :
 	mSfxVolumeSlider->SetValue(theApp->GetSfxVolume() / 0.65);
 
 	mFullscreenCheckbox = MakeNewCheckbox(NewOptionsDialog::NewOptionsDialog_Fullscreen, this, theApp->IsFullscreen());
-	mHardwareAccelerationCheckbox = MakeNewCheckbox(NewOptionsDialog::NewOptionsDialog_HardwareAcceleration, this, theApp->Is3DAccelerated());
+	mHardwareAccelerationCheckbox = MakeNewCheckbox(NewOptionsDialog::NewOptionsDialog_HardwareAcceleration, this, true);
 
 	if (mFromGameSelector)
 	{
@@ -245,38 +245,9 @@ void NewOptionsDialog::CheckboxChecked(int theId, bool checked)
 		break;
 
 	case NewOptionsDialog::NewOptionsDialog_HardwareAcceleration:
-		if (checked)
-		{
-			if (!mApp->Is3DAccelerationSupported())
-			{
-				mHardwareAccelerationCheckbox->SetChecked(false, false);
-				mApp->DoDialog(
-					Dialogs::DIALOG_INFO,
-					true,
-					mApp->GetString("NOT_SUPPORTED", "Not Supported"),
-					mApp->GetString("HARDWARE_ACCELERATION_NOT_SUPPORTED",
-						"Hardware Acceleration cannot be enabled on this computer.\n\n"
-						"Your video card does not\n"
-						"meet the minimum requirements\n"
-						"for this game."),
-					"[DIALOG_BUTTON_OK]",
-					Dialog::BUTTONS_FOOTER
-				);
-			}
-			else if (!mApp->Is3DAccelerationRecommended())
-			{
-				mApp->DoDialog(
-					Dialogs::DIALOG_INFO,
-					true,
-					mApp->GetString("DIALOG_WARNING", "Warning"),
-					mApp->GetString("SLOW_PERFORMANCE",
-						"Your video card may not fully support this feature.\n\n"
-						"If you experience slower performance, please disable Hardware Acceleration."),
-					"[DIALOG_BUTTON_OK]",
-					Dialog::BUTTONS_FOOTER
-				);
-			}
-		}
+		// Hardware acceleration is the only rendering mode in this port.
+		if (!checked)
+			mHardwareAccelerationCheckbox->SetChecked(true, false);
 		break;
 	}
 }
