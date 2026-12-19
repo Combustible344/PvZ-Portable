@@ -117,6 +117,8 @@ Supported control types are `text` (`text`), `separator`, `checkbox` (`id`,
 `on_ui_event(id, value)`; a pressed button calls `on_ui_event(id)`; an edited
 input calls `on_ui_event(id, text)`. The layout is rebuilt while its tab is
 visible, so return values that reflect current state.
+The `log` control (`id`, `lines`, optional `height`) renders a scrollable
+child window that follows the newest line.
 
 The manager is drawn with Dear ImGui 1.92.7-docking using the game's existing
 `Graphics::DrawTrianglesTex` path. Mouse/touch and wheel events are forwarded
