@@ -94,7 +94,8 @@ local function load_llm_config()
         return
     end
     for aLine in aFile:lines() do
-        local aKey, aValue = aLine:match("^(%w+)=(.*)$")
+        aLine = aLine:gsub("\r$", "")
+        local aKey, aValue = aLine:match("^([%w_]+)=(.*)$")
         if aValue ~= nil then
             aValue = aValue:match("^%s*(.-)%s*$")
         end
@@ -122,8 +123,6 @@ local function save_llm_config()
 end
 
 load_llm_config()
--- Normalize CRLF from configs copied between Windows and Android.
-save_llm_config()
 
 local function log(fmt, ...)
     local aText = string.format(fmt, ...)
