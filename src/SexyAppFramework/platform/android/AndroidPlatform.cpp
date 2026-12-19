@@ -45,13 +45,14 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "misc/Log.h"
-#include "platform/audio/SoftwareAudio.h"
+#include "sound/SoftwareAudio.h"
 #include "sound/SoundManager.h"
 #include "platform/Platform.h"
 
@@ -193,6 +194,128 @@ uint32_t AndroidMetaStateToModifiers(int32_t theMetaState)
 	return aResult;
 }
 
+// Raw working state for one Android input device. Button presses can arrive
+// both as key events and as hat axes; keep the sources separate until the
+// final GamepadState is built so one does not clear the other.
+struct AndroidGamepadInput
+{
+	int32_t deviceId = 0;
+	std::array<bool, static_cast<size_t>(GamepadButton::Count)> keyButtons{};
+	std::array<bool, static_cast<size_t>(GamepadButton::Count)> hatButtons{};
+	std::array<float, static_cast<size_t>(GamepadAxis::Count)> axes{};
+	std::array<float, static_cast<size_t>(GamepadTrigger::Count)> triggerAxes{};
+	std::array<bool, static_cast<size_t>(GamepadTrigger::Count)> triggerButtons{};
+
+	void Clear()
+	{
+		keyButtons.fill(false);
+		hatButtons.fill(false);
+		axes.fill(0.0f);
+		triggerAxes.fill(0.0f);
+		triggerButtons.fill(false);
+	}
+};
+
+bool IsAndroidGamepadSource(int32_t theSource)
+{
+	return (theSource & AINPUT_SOURCE_GAMEPAD) != 0
+		|| (theSource & AINPUT_SOURCE_JOYSTICK) != 0;
+}
+
+bool AndroidGamepadKeyToButton(int32_t theKey, GamepadButton& theButton)
+{
+	switch (theKey)
+	{
+		case AKEYCODE_BUTTON_A: theButton = GamepadButton::South; return true;
+		case AKEYCODE_BUTTON_B: theButton = GamepadButton::East; return true;
+		case AKEYCODE_BUTTON_X: theButton = GamepadButton::West; return true;
+		case AKEYCODE_BUTTON_Y: theButton = GamepadButton::North; return true;
+		case AKEYCODE_BUTTON_L1: theButton = GamepadButton::LeftBumper; return true;
+		case AKEYCODE_BUTTON_R1: theButton = GamepadButton::RightBumper; return true;
+		case AKEYCODE_BUTTON_SELECT:
+		case AKEYCODE_BACK: theButton = GamepadButton::Back; return true;
+		case AKEYCODE_BUTTON_START:
+		case AKEYCODE_MENU: theButton = GamepadButton::Start; return true;
+		case AKEYCODE_BUTTON_THUMBL: theButton = GamepadButton::LeftStick; return true;
+		case AKEYCODE_BUTTON_THUMBR: theButton = GamepadButton::RightStick; return true;
+		case AKEYCODE_DPAD_UP: theButton = GamepadButton::DpadUp; return true;
+		case AKEYCODE_DPAD_DOWN: theButton = GamepadButton::DpadDown; return true;
+		case AKEYCODE_DPAD_LEFT: theButton = GamepadButton::DpadLeft; return true;
+		case AKEYCODE_DPAD_RIGHT: theButton = GamepadButton::DpadRight; return true;
+		default: return false;
+	}
+}
+
+bool AndroidGamepadKeyToTrigger(int32_t theKey, GamepadTrigger& theTrigger)
+{
+	switch (theKey)
+	{
+		case AKEYCODE_BUTTON_L2: theTrigger = GamepadTrigger::Left; return true;
+		case AKEYCODE_BUTTON_R2: theTrigger = GamepadTrigger::Right; return true;
+		default: return false;
+	}
+}
+
+GamepadState BuildAndroidGamepadState(const AndroidGamepadInput& theInput)
+{
+	GamepadState aState;
+	aState.id = static_cast<GamepadId>(theInput.deviceId);
+	aState.connected = true;
+	for (size_t i = 0; i < aState.buttons.size(); ++i)
+		aState.buttons[i] = theInput.keyButtons[i] || theInput.hatButtons[i];
+	aState.axes = theInput.axes;
+	for (size_t i = 0; i < aState.triggers.size(); ++i)
+		aState.triggers[i] = std::max(theInput.triggerAxes[i], theInput.triggerButtons[i] ? 1.0f : 0.0f);
+	return aState;
+}
+
+// NativeActivity has no device-added/removed callback, so query the Java
+// InputManager for the currently connected gamepad ids. AndroidPlatform.cpp
+// converts those into the common GamepadState snapshots.
+std::vector<int32_t> GetAndroidGamepadDeviceIds()
+{
+	std::vector<int32_t> aResult;
+	if (gAndroidApp == nullptr || gAndroidApp->activity == nullptr || gAndroidApp->activity->vm == nullptr)
+		return aResult;
+
+	bool aAttached = false;
+	JNIEnv* aEnv = AttachCurrentJniEnv(gAndroidApp->activity->vm, aAttached);
+	if (aEnv == nullptr)
+		return aResult;
+
+	jclass aClass = aEnv->GetObjectClass(gAndroidApp->activity->clazz);
+	if (aClass != nullptr)
+	{
+		jmethodID aMethod = aEnv->GetStaticMethodID(aClass, "getGamepadDeviceIds", "()[I");
+		if (aMethod != nullptr)
+		{
+			auto aArray = static_cast<jintArray>(aEnv->CallStaticObjectMethod(aClass, aMethod));
+			if (aEnv->ExceptionCheck())
+				aEnv->ExceptionClear();
+			if (aArray != nullptr)
+			{
+				const jsize aCount = aEnv->GetArrayLength(aArray);
+				if (aCount > 0)
+				{
+					aResult.resize(static_cast<size_t>(aCount));
+					aEnv->GetIntArrayRegion(aArray, 0, aCount, reinterpret_cast<jint*>(aResult.data()));
+				}
+				aEnv->DeleteLocalRef(aArray);
+			}
+		}
+		else if (aEnv->ExceptionCheck())
+		{
+			aEnv->ExceptionClear();
+		}
+		aEnv->DeleteLocalRef(aClass);
+	}
+	if (aEnv->ExceptionCheck())
+		aEnv->ExceptionClear();
+	if (aAttached)
+		gAndroidApp->activity->vm->DetachCurrentThread();
+	return aResult;
+}
+
 } // namespace
 
 namespace Sexy
@@ -224,6 +347,8 @@ struct AndroidPlatformBackend::Impl
 	int lastTapY = -1;
 	std::deque<PlatformEvent> events;
 	std::mutex eventMutex;
+	std::vector<AndroidGamepadInput> gamepads;
+	std::mutex gamepadMutex;
 
 	EGLDisplay display = EGL_NO_DISPLAY;
 	EGLConfig config = nullptr;
@@ -244,6 +369,9 @@ struct AndroidPlatformBackend::Impl
 	void PumpEvents(int theTimeoutMs);
 	void HandleAppCommand(int32_t theCommand);
 	int32_t HandleInputEvent(AInputEvent* theEvent);
+	void HandleGamepadKeyEvent(AInputEvent* theEvent, int32_t theDeviceId);
+	void HandleGamepadMotionEvent(AInputEvent* theEvent, int32_t theDeviceId);
+	void ClearGamepadInput();
 	bool CreateWindowSurface();
 	void DestroyWindowSurface();
 	std::string DataPath() const;
@@ -260,6 +388,82 @@ int32_t AndroidPlatformBackend::Impl::OnInputEvent(android_app* theApp, AInputEv
 	if (theApp != nullptr && theApp->userData != nullptr)
 		return static_cast<Impl*>(theApp->userData)->HandleInputEvent(theEvent);
 	return 0;
+}
+
+void AndroidPlatformBackend::Impl::HandleGamepadKeyEvent(AInputEvent* theEvent, int32_t theDeviceId)
+{
+	const int32_t aKeyCode = AKeyEvent_getKeyCode(theEvent);
+	const bool aDown = AKeyEvent_getAction(theEvent) == AKEY_EVENT_ACTION_DOWN;
+
+	std::lock_guard aLock(gamepadMutex);
+	auto aIt = std::find_if(gamepads.begin(), gamepads.end(),
+		[theDeviceId](const AndroidGamepadInput& theGamepad) { return theGamepad.deviceId == theDeviceId; });
+	if (aIt == gamepads.end())
+	{
+		AndroidGamepadInput aGamepad;
+		aGamepad.deviceId = theDeviceId;
+		gamepads.push_back(aGamepad);
+		aIt = std::prev(gamepads.end());
+	}
+
+	GamepadButton aButton;
+	if (AndroidGamepadKeyToButton(aKeyCode, aButton))
+	{
+		aIt->keyButtons[GamepadButtonIndex(aButton)] = aDown;
+		return;
+	}
+
+	GamepadTrigger aTrigger;
+	if (AndroidGamepadKeyToTrigger(aKeyCode, aTrigger))
+		aIt->triggerButtons[GamepadTriggerIndex(aTrigger)] = aDown;
+}
+
+void AndroidPlatformBackend::Impl::HandleGamepadMotionEvent(AInputEvent* theEvent, int32_t theDeviceId)
+{
+	std::lock_guard aLock(gamepadMutex);
+	auto aIt = std::find_if(gamepads.begin(), gamepads.end(),
+		[theDeviceId](const AndroidGamepadInput& theGamepad) { return theGamepad.deviceId == theDeviceId; });
+	if (aIt == gamepads.end())
+	{
+		AndroidGamepadInput aGamepad;
+		aGamepad.deviceId = theDeviceId;
+		gamepads.push_back(aGamepad);
+		aIt = std::prev(gamepads.end());
+	}
+
+	const float aLeftX = AMotionEvent_getAxisValue(theEvent, AMOTION_EVENT_AXIS_X, 0);
+	const float aLeftY = AMotionEvent_getAxisValue(theEvent, AMOTION_EVENT_AXIS_Y, 0);
+	const float aRightX = AMotionEvent_getAxisValue(theEvent, AMOTION_EVENT_AXIS_Z, 0);
+	const float aRightY = AMotionEvent_getAxisValue(theEvent, AMOTION_EVENT_AXIS_RZ, 0);
+	aIt->axes[GamepadAxisIndex(GamepadAxis::LeftX)] = std::clamp(aLeftX, -1.0f, 1.0f);
+	aIt->axes[GamepadAxisIndex(GamepadAxis::LeftY)] = std::clamp(-aLeftY, -1.0f, 1.0f);
+	aIt->axes[GamepadAxisIndex(GamepadAxis::RightX)] = std::clamp(aRightX, -1.0f, 1.0f);
+	aIt->axes[GamepadAxisIndex(GamepadAxis::RightY)] = std::clamp(-aRightY, -1.0f, 1.0f);
+
+	// Xbox-style devices expose LTRIGGER/RTRIGGER; generic joystick devices
+	// sometimes report the same physical controls as BRAKE/GAS instead.
+	const float aLeftTrigger = std::max(
+		AMotionEvent_getAxisValue(theEvent, AMOTION_EVENT_AXIS_LTRIGGER, 0),
+		AMotionEvent_getAxisValue(theEvent, AMOTION_EVENT_AXIS_BRAKE, 0));
+	const float aRightTrigger = std::max(
+		AMotionEvent_getAxisValue(theEvent, AMOTION_EVENT_AXIS_RTRIGGER, 0),
+		AMotionEvent_getAxisValue(theEvent, AMOTION_EVENT_AXIS_GAS, 0));
+	aIt->triggerAxes[GamepadTriggerIndex(GamepadTrigger::Left)] = std::clamp(aLeftTrigger, 0.0f, 1.0f);
+	aIt->triggerAxes[GamepadTriggerIndex(GamepadTrigger::Right)] = std::clamp(aRightTrigger, 0.0f, 1.0f);
+
+	const float aHatX = AMotionEvent_getAxisValue(theEvent, AMOTION_EVENT_AXIS_HAT_X, 0);
+	const float aHatY = AMotionEvent_getAxisValue(theEvent, AMOTION_EVENT_AXIS_HAT_Y, 0);
+	aIt->hatButtons[GamepadButtonIndex(GamepadButton::DpadLeft)] = aHatX <= -0.5f;
+	aIt->hatButtons[GamepadButtonIndex(GamepadButton::DpadRight)] = aHatX >= 0.5f;
+	aIt->hatButtons[GamepadButtonIndex(GamepadButton::DpadUp)] = aHatY <= -0.5f;
+	aIt->hatButtons[GamepadButtonIndex(GamepadButton::DpadDown)] = aHatY >= 0.5f;
+}
+
+void AndroidPlatformBackend::Impl::ClearGamepadInput()
+{
+	std::lock_guard aLock(gamepadMutex);
+	for (AndroidGamepadInput& aGamepad : gamepads)
+		aGamepad.Clear();
 }
 
 std::string AndroidPlatformBackend::Impl::DataPath() const
@@ -366,6 +570,7 @@ void AndroidPlatformBackend::Impl::HandleAppCommand(int32_t theCommand)
 
 		case APP_CMD_LOST_FOCUS:
 			focused = false;
+			ClearGamepadInput();
 			{
 				PlatformEvent anEvent;
 				anEvent.type = PlatformEventType::WindowFocusLost;
@@ -386,6 +591,7 @@ void AndroidPlatformBackend::Impl::HandleAppCommand(int32_t theCommand)
 
 		case APP_CMD_PAUSE:
 			resumed = false;
+			ClearGamepadInput();
 			backgroundPaused = true;
 			SetSoftwareAudioPaused(audioPaused || backgroundPaused);
 			{
@@ -415,6 +621,21 @@ int32_t AndroidPlatformBackend::Impl::HandleInputEvent(AInputEvent* theEvent)
 {
 	if (theEvent == nullptr)
 		return 0;
+
+	if (IsAndroidGamepadSource(AInputEvent_getSource(theEvent)))
+	{
+		const int32_t aDeviceId = AInputEvent_getDeviceId(theEvent);
+		if (AInputEvent_getType(theEvent) == AINPUT_EVENT_TYPE_KEY)
+		{
+			HandleGamepadKeyEvent(theEvent, aDeviceId);
+			return 1;
+		}
+		if (AInputEvent_getType(theEvent) == AINPUT_EVENT_TYPE_MOTION)
+		{
+			HandleGamepadMotionEvent(theEvent, aDeviceId);
+			return 1;
+		}
+	}
 
 	if (AInputEvent_getType(theEvent) == AINPUT_EVENT_TYPE_KEY)
 	{
@@ -593,6 +814,7 @@ PlatformCapabilities AndroidPlatformBackend::GetCapabilities() const
 	aCapabilities.windowedModeSupported = false;
 	aCapabilities.pausesOnFocusLost = true;
 	aCapabilities.desktopOpenGLContext = false;
+	aCapabilities.softwareFocusOverlay = true;
 	return aCapabilities;
 }
 
@@ -747,6 +969,39 @@ bool AndroidPlatformBackend::HasPendingEvents()
 	return !mImpl->events.empty();
 }
 
+uint32_t AndroidPlatformBackend::PollGamepads(GamepadState* theStates, uint32_t theCapacity)
+{
+	if (mImpl == nullptr || theStates == nullptr || theCapacity == 0 || !mImpl->resumed)
+		return 0;
+
+	std::vector<int32_t> aIds = GetAndroidGamepadDeviceIds();
+	std::sort(aIds.begin(), aIds.end());
+	aIds.erase(std::unique(aIds.begin(), aIds.end()), aIds.end());
+
+	std::lock_guard aLock(mImpl->gamepadMutex);
+	std::vector<AndroidGamepadInput> aNext;
+	aNext.reserve(aIds.size());
+	for (int32_t aDeviceId : aIds)
+	{
+		auto aIt = std::find_if(mImpl->gamepads.begin(), mImpl->gamepads.end(),
+			[aDeviceId](const AndroidGamepadInput& theGamepad) { return theGamepad.deviceId == aDeviceId; });
+		if (aIt != mImpl->gamepads.end())
+			aNext.push_back(*aIt);
+		else
+		{
+			AndroidGamepadInput aGamepad;
+			aGamepad.deviceId = aDeviceId;
+			aNext.push_back(aGamepad);
+		}
+	}
+	mImpl->gamepads = std::move(aNext);
+
+	const uint32_t aCount = std::min<uint32_t>(static_cast<uint32_t>(mImpl->gamepads.size()), theCapacity);
+	for (uint32_t i = 0; i < aCount; ++i)
+		theStates[i] = BuildAndroidGamepadState(mImpl->gamepads[i]);
+	return aCount;
+}
+
 bool AndroidPlatformBackend::IsTextInputActive() const
 {
 	return mImpl != nullptr && mImpl->textInputActive;
@@ -811,6 +1066,10 @@ void AndroidPlatformBackend::SetCursor(void*)
 }
 
 void AndroidPlatformBackend::SetCursorVisible(bool)
+{
+}
+
+void AndroidPlatformBackend::SetCursorPosition(int, int)
 {
 }
 

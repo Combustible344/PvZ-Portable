@@ -154,6 +154,20 @@ bool Widget::WantsFocus()
 	return mWantsFocus;
 }
 
+bool Widget::IsFocusable() const
+{
+	return false;
+}
+
+void Widget::ActivateFocus()
+{
+}
+
+bool Widget::AdjustFocus([[maybe_unused]] int theDirection)
+{
+	return false;
+}
+
 void Widget::SetDisabled(bool isDisabled)
 {
 	if (mDisabled == isDisabled)

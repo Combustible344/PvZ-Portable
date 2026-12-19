@@ -27,6 +27,8 @@
 #include "graphics/RenderImage.h"
 #include "widget/WidgetManager.h"
 #include "misc/KeyCodes.h"
+#include "platform/GamepadManager.h"
+#include "platform/GamepadFocus.h"
 #include "platform/Platform.h"
 
 using namespace Sexy;
@@ -440,6 +442,7 @@ bool SexyAppBase::ProcessDeferredMessages()
 
 			case PlatformEventType::EnterBackground:
 				mMinimized = true;
+				mGamepadFocus->Suspend();
 				RehupFocus();
 				break;
 
@@ -468,6 +471,7 @@ bool SexyAppBase::ProcessDeferredMessages()
 
 			case PlatformEventType::WindowMinimized:
 				mMinimized = true;
+				mGamepadFocus->Suspend();
 				RehupFocus();
 				break;
 
@@ -480,6 +484,8 @@ bool SexyAppBase::ProcessDeferredMessages()
 			case PlatformEventType::WindowFocusGained:
 			case PlatformEventType::WindowFocusLost:
 				mActive = event.type == PlatformEventType::WindowFocusGained;
+				if (!mActive)
+					mGamepadFocus->Suspend();
 				RehupFocus();
 				break;
 
@@ -595,6 +601,12 @@ bool SexyAppBase::ProcessDeferredMessages()
 			default:
 				break;
 		}
+	}
+
+	if (!mPlayingDemoBuffer && mActive && !mMinimized && mGamepadManager != nullptr && mGamepadFocus != nullptr)
+	{
+		mGamepadManager->Update();
+		mGamepadFocus->Update(mGamepadManager->GetPrimaryState());
 	}
 
 	return aPlatform->HasPendingEvents();

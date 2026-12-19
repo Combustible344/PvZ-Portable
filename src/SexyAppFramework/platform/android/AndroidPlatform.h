@@ -65,6 +65,7 @@ public:
 	void* GetNativeWindowHandle() override;
 	bool PollEvent(PlatformEvent& theEvent) override;
 	bool HasPendingEvents() override;
+	uint32_t PollGamepads(GamepadState* theStates, uint32_t theCapacity) override;
 
 	bool IsTextInputActive() const override;
 	void StartTextInput() override;
@@ -76,6 +77,7 @@ public:
 	void DestroyCursor(void* theCursor) override;
 	void SetCursor(void* theCursor) override;
 	void SetCursorVisible(bool theVisible) override;
+	void SetCursorPosition(int theX, int theY) override;
 
 	void SetClipboardText(const std::string& theText) override;
 	std::string GetClipboardText() override;

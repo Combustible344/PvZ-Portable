@@ -58,7 +58,7 @@
 
 #include "misc/Log.h"
 #include "platform/Platform.h"
-#include "platform/audio/SoftwareAudio.h"
+#include "sound/SoftwareAudio.h"
 
 using namespace Sexy;
 
@@ -596,6 +596,7 @@ PlatformCapabilities Win32PlatformBackend::GetCapabilities() const
 	aCapabilities.windowedModeSupported = true;
 	aCapabilities.pausesOnFocusLost = false;
 	aCapabilities.desktopOpenGLContext = true;
+	aCapabilities.softwareFocusOverlay = true;
 	return aCapabilities;
 }
 
@@ -1054,6 +1055,16 @@ void Win32PlatformBackend::SetCursorVisible(bool theVisible)
 		}
 	}
 	sCursorVisible = theVisible;
+}
+
+void Win32PlatformBackend::SetCursorPosition(int theX, int theY)
+{
+	if (mImpl == nullptr || mImpl->hwnd == nullptr)
+		return;
+	POINT aPoint{ theX, theY };
+	if (!ClientToScreen(mImpl->hwnd, &aPoint))
+		return;
+	SetCursorPos(aPoint.x, aPoint.y);
 }
 
 void Win32PlatformBackend::SetClipboardText(const std::string& theText)

@@ -63,6 +63,8 @@ public:
 
 public:
 	Checkbox(Image* theUncheckedImage, Image* theCheckedImage, int theId, CheckboxListener* theCheckboxListener);
+	bool					IsFocusable() const override;
+	void					ActivateFocus() override;
 };
 
 }

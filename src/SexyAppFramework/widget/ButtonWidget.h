@@ -110,6 +110,8 @@ public:
 	void					MouseUp(int theX, int theY, int theClickCount) override { Widget::MouseUp(theX, theY, theClickCount); }
 	void					MouseUp(int theX, int theY, int theBtnNum, int theClickCount) override;
 	void					Update() override;
+	bool					IsFocusable() const override;
+	void					ActivateFocus() override;
 };
 
 }

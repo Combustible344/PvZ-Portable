@@ -78,6 +78,8 @@
 #include "sound/DummyMusicInterface.h"
 #include "misc/RegEmu.h"
 #include "graphics/Graphics.h"
+#include "platform/GamepadManager.h"
+#include "platform/GamepadFocus.h"
 #include "platform/Platform.h"
 
 using namespace Sexy;
@@ -274,6 +276,8 @@ SexyAppBase::SexyAppBase()
 
 	mWidgetManager = std::make_unique<WidgetManager>(this);
 	mResourceManager = std::make_unique<ResourceManager>(this);
+	mGamepadManager = std::make_unique<GamepadManager>();
+	mGamepadFocus = std::make_unique<GamepadFocus>(this);
 
 	mPrimaryThreadId = std::this_thread::get_id();
 
@@ -1335,6 +1339,13 @@ bool SexyAppBase::DrawDirtyStuff()
 
 	mIsDrawing = true;
 	bool drewScreen = mWidgetManager->DrawScreen();
+	if (mWidgetManager->mImage != nullptr && mGamepadFocus != nullptr && GetPlatform() != nullptr
+		&& GetPlatform()->GetCapabilities().softwareFocusOverlay)
+	{
+		Graphics aFocusGraphics(mWidgetManager->mImage);
+		aFocusGraphics.Translate(-mWidgetManager->mMouseDestRect.mX, -mWidgetManager->mMouseDestRect.mY);
+		mGamepadFocus->DrawOverlay(aFocusGraphics);
+	}
 	mIsDrawing = false;
 
 	if ((drewScreen || (aStartTime - mLastDrawTick >= 1000) || (mCustomCursorDirty)) &&

@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef PVZP_SEXYAPPFRAMEWORK_PLATFORM_AUDIO_AUDIOOUTPUTDEVICE_H
-#define PVZP_SEXYAPPFRAMEWORK_PLATFORM_AUDIO_AUDIOOUTPUTDEVICE_H
+#ifndef PVZP_SEXYAPPFRAMEWORK_PLATFORM_AUDIOOUTPUTDEVICE_H
+#define PVZP_SEXYAPPFRAMEWORK_PLATFORM_AUDIOOUTPUTDEVICE_H
 
 #include <cstddef>
 #include <cstdint>
@@ -51,4 +51,4 @@ std::unique_ptr<AudioOutputDevice> CreatePlatformAudioOutputDevice();
 
 } // namespace Sexy
 
-#endif // PVZP_SEXYAPPFRAMEWORK_PLATFORM_AUDIO_AUDIOOUTPUTDEVICE_H
+#endif // PVZP_SEXYAPPFRAMEWORK_PLATFORM_AUDIOOUTPUTDEVICE_H

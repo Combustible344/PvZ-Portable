@@ -60,6 +60,8 @@ public:
 	void					MouseDrag(int x, int y) override;
 	void					MouseUp(int x, int y) override;
 	void					MouseLeave() override;
+	bool					IsFocusable() const override;
+	bool					AdjustFocus(int theDirection) override;
 };
 
 }

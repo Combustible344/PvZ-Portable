@@ -322,3 +322,21 @@ void ButtonWidget::Update()
 		MarkDirty();
 	}
 }
+
+bool ButtonWidget::IsFocusable() const
+{
+	return mVisible && !mDisabled && !mBtnNoDraw && mWidth > 0 && mHeight > 0;
+}
+
+void ButtonWidget::ActivateFocus()
+{
+	if (mDisabled || mButtonListener == nullptr)
+		return;
+
+	// Match the normal mouse click: ButtonPress on press, then ButtonDepress
+	// on release. The listener owns the actual game action.
+	ButtonListener* aListener = mButtonListener;
+	const int aId = mId;
+	aListener->ButtonPress(aId);
+	aListener->ButtonDepress(aId);
+}

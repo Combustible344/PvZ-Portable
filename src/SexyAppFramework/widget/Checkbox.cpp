@@ -98,3 +98,14 @@ void Checkbox::MouseDown(int x, int y, int theBtnNum, int theClickCount)
 		mListener->CheckboxChecked(mId, mChecked);
 	MarkDirty();
 }
+
+bool Checkbox::IsFocusable() const
+{
+	return mVisible && !mDisabled && mWidth > 0 && mHeight > 0;
+}
+
+void Checkbox::ActivateFocus()
+{
+	if (!mDisabled)
+		SetChecked(!mChecked, true);
+}

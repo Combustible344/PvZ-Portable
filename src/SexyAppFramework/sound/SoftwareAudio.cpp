@@ -19,9 +19,9 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "platform/audio/SoftwareAudio.h"
+#include "sound/SoftwareAudio.h"
 
-#include "platform/audio/AudioOutputDevice.h"
+#include "platform/AudioOutputDevice.h"
 
 #include <vorbis/vorbisfile.h>
 

@@ -23,6 +23,7 @@
  */
 
 #include "Slider.h"
+#include <algorithm>
 #include "graphics/Graphics.h"
 #include "graphics/Image.h"
 #include "SliderListener.h"
@@ -195,4 +196,24 @@ void Slider::MouseLeave()
 {
 	if (!mDragging)
 		mWidgetManager->mApp->SetCursor(CURSOR_POINTER);
+}
+
+bool Slider::IsFocusable() const
+{
+	return mVisible && !mDisabled && mWidth > 0 && mHeight > 0;
+}
+
+bool Slider::AdjustFocus(int theDirection)
+{
+	if (mDisabled || theDirection == 0)
+		return false;
+
+	const double aNewVal = std::clamp(mVal + theDirection * 0.05, 0.0, 1.0);
+	if (aNewVal != mVal)
+	{
+		SetValue(aNewVal);
+		if (mListener != nullptr)
+			mListener->SliderVal(mId, mVal);
+	}
+	return true;
 }

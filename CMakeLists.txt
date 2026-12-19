@@ -61,10 +61,10 @@ file(GLOB SOURCES CONFIGURE_DEPENDS
 	src/Lawn/Widget/*.cpp
 	src/Lawn/System/*.cpp
 )
-list(APPEND SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/audio/SoftwareAudio.cpp)
 if(WIN32)
 	list(APPEND SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/win32/Win32Platform.cpp
-		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/win32/Win32Audio.cpp)
+		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/win32/Win32Audio.cpp
+		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/win32/Win32Gamepad.cpp)
 elseif(ANDROID)
 	list(APPEND SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/android/AndroidPlatform.cpp
 		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/android/AndroidAudio.cpp)
@@ -263,7 +263,7 @@ if (WIN32)
 			OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/icon.ico"
 	)
 
-	target_link_libraries(pvz-portable PRIVATE ws2_32 user32 gdi32 winmm imm32 shlwapi opengl32)
+	target_link_libraries(pvz-portable PRIVATE ws2_32 user32 gdi32 winmm imm32 shlwapi opengl32 xinput)
 	if(PVZP_D3D11_ENABLED)
 		target_link_libraries(pvz-portable PRIVATE ${PVZP_D3D11_LIBRARY} ${PVZP_DXGI_LIBRARY})
 	endif()

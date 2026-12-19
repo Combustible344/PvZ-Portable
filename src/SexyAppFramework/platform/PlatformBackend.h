@@ -26,6 +26,7 @@
 #include <string>
 
 #include "misc/KeyCodes.h"
+#include "platform/Gamepad.h"
 
 #ifdef CreateWindow
 #undef CreateWindow
@@ -49,6 +50,7 @@ struct PlatformCapabilities
 	bool windowedModeSupported = true;
 	bool pausesOnFocusLost = false;
 	bool desktopOpenGLContext = false;
+	bool softwareFocusOverlay = false; // draw focus-frame corners; no native pointer feedback needed
 };
 
 enum class PlatformEventType
@@ -147,6 +149,11 @@ public:
 	virtual bool PollEvent(PlatformEvent& theEvent) = 0;
 	virtual bool HasPendingEvents() = 0;
 
+	// Connected gamepads only. Fill up to theCapacity normalized snapshots and
+	// return the number written. Polling once per frame is expected; hotplug
+	// transitions are derived by the platform-independent GamepadManager.
+	virtual uint32_t PollGamepads(GamepadState* theStates, uint32_t theCapacity) = 0;
+
 	// Text input / IME.
 	virtual bool IsTextInputActive() const = 0;
 	virtual void StartTextInput() = 0;
@@ -159,6 +166,9 @@ public:
 	virtual void DestroyCursor(void* theCursor) = 0;
 	virtual void SetCursor(void* theCursor) = 0;
 	virtual void SetCursorVisible(bool theVisible) = 0;
+	// Move the native pointer to window-client coordinates (desktop targets).
+	// Used only to keep the visible cursor aligned with a virtual gamepad pointer.
+	virtual void SetCursorPosition(int theX, int theY) = 0;
 
 	// Clipboard, dialogs and per-user paths.
 	virtual void SetClipboardText(const std::string& theText) = 0;

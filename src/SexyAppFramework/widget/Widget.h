@@ -79,6 +79,13 @@ public:
 	virtual void			Resize(const Rect& theRect);
 	virtual void			Move(int theNewX, int theNewY);
 	virtual bool			WantsFocus();
+	// Gamepad/keyboard focus navigation asks each widget whether it is a
+	// control that can be selected. Subclasses opt in without maintaining a
+	// global per-screen control table.
+	virtual bool			IsFocusable() const;
+	virtual void			ActivateFocus();
+	// Return true when the control consumed a left/right adjustment itself.
+	virtual bool			AdjustFocus(int theDirection);
 	void					Draw(Graphics* g) override; // Already translated
 	virtual void			DrawOverlay(Graphics* g);
 	virtual void			DrawOverlay(Graphics* g, int thePriority);

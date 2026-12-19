@@ -60,6 +60,8 @@ class _Font;
 class MusicInterface;
 class MemoryImage;
 class Dialog;
+class GamepadManager;
+class GamepadFocus;
 
 class ResourceManager;
 
@@ -312,6 +314,8 @@ public:
 	StringDoubleMap			mDoubleProperties;
 	StringStringVectorMap	mStringVectorProperties;
 	std::unique_ptr<ResourceManager>	mResourceManager;
+	std::unique_ptr<GamepadManager>	mGamepadManager;
+	std::unique_ptr<GamepadFocus>	mGamepadFocus;
 
 protected:
 	void					RehupFocus();

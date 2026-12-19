@@ -19,7 +19,7 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "platform/audio/AudioOutputDevice.h"
+#include "platform/AudioOutputDevice.h"
 #include "misc/Log.h"
 
 #include <SLES/OpenSLES.h>

@@ -27,10 +27,12 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.graphics.Color;
+import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.util.Log;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -44,6 +46,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 
 import java.io.File;
+import java.util.Arrays;
 
 public class PvZPortableActivity extends NativeActivity {
     private static final String TAG = "PvZPortable";
@@ -116,6 +119,36 @@ public class PvZPortableActivity extends NativeActivity {
         } catch (RuntimeException e) {
             Log.w(TAG, "Unable to read clipboard text", e);
             return "";
+        }
+    }
+
+    /**
+     * NativeActivity has no device-added callback for the raw input queue, so
+     * the native gamepad layer queries this list once per frame. Only devices
+     * that actually expose gamepad/joystick sources are returned.
+     */
+    public static int[] getGamepadDeviceIds() {
+        final PvZPortableActivity activity = sInstance;
+        if (activity == null) return new int[0];
+        try {
+            InputManager inputManager = activity.getSystemService(InputManager.class);
+            if (inputManager == null) return new int[0];
+            int[] ids = inputManager.getInputDeviceIds();
+            int[] gamepads = new int[ids.length];
+            int count = 0;
+            for (int id : ids) {
+                InputDevice device = inputManager.getInputDevice(id);
+                if (device == null) continue;
+                int sources = device.getSources();
+                boolean isGamepad =
+                        (sources & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                        || (sources & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+                if (isGamepad) gamepads[count++] = id;
+            }
+            return Arrays.copyOf(gamepads, count);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Unable to enumerate gamepads", e);
+            return new int[0];
         }
     }
 
