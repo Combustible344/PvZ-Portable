@@ -200,7 +200,7 @@ headers/libraries; disable it with `-DPVZP_ENABLE_D3D11=OFF`. CMake defines
 Implementation highlights:
 
 - creates an `IDXGISwapChain` from the Win32 `HWND` exposed by the platform backend, using a
-  `B8G8R8A8_UNORM` back buffer, one buffer, synchronous `Present(1, 0)`, and
+  `B8G8R8A8_UNORM` back buffer, one buffer, `Present(1, 0)` by default, and
   the discard swap effect;
 - accepts devices at feature level 10.0 through 11.0, preferring hardware and
   retrying with WARP if hardware device creation fails;
@@ -236,6 +236,11 @@ The CMake option `-DPVZP_ENABLE_VULKAN=OFF` omits the Vulkan backend;
 `PVZP_ENABLE_D3D11=OFF` omits the Windows Direct3D 11 backend. The OpenGL
 backend remains available on all platforms. `PVZP_HAVE_VULKAN` and
 `PVZP_HAVE_D3D11` are defined only for backends compiled into the binary.
+
+For D3D11 latency testing, set `PVZP_D3D11_VSYNC=0` (also `off` or
+`false`) to call `Present(0, 0)` instead. The default is VSync on
+(`Present(1, 0)`), and the active value is written to the log at backend
+initialization. Disabling VSync may tear but removes the present wait.
 
 The native platform abstraction lives in `platform/PlatformBackend.h` and
 `platform/Platform.cpp`, with the current Windows implementation under

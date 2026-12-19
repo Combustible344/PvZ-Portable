@@ -48,7 +48,9 @@ namespace
 		std::string aBackend = "auto";
 		if (const char* aValue = std::getenv("PVZP_RENDER_BACKEND"); aValue != nullptr)
 			aBackend = aValue;
-		gTraceFile << "# imgui drag trace, steady-clock ms; backend env=" << aBackend << '\n';
+		const char* aVsync = std::getenv("PVZP_D3D11_VSYNC");
+		gTraceFile << "# imgui drag trace, steady-clock ms; backend env=" << aBackend
+			<< " d3d11_vsync=" << (aVsync != nullptr ? aVsync : "default(1)") << '\n';
 		gTraceFile << "# t event/pre/post/render; input coordinates are ImGui logical pixels\n";
 		gTraceFile << "# start t=" << NowMs() << '\n';
 		gTraceFile.flush();
