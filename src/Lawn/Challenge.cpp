@@ -5136,7 +5136,7 @@ void Challenge::TreeOfWisdomBabble()
 	{
 		mTreeOfWisdomTalkIndex = Rand(4) + (aTreeSize < 12 ? 201 : aTreeSize < 50 ? 301 : 401);
 	}
-	PvzpLuaScriptHost::EmitEvent("tree_wisdom_speech", mTreeOfWisdomTalkIndex, aTreeSize);
+	PvzpLuaScriptHost::EmitEvent("tree_wisdom_speech", mTreeOfWisdomTalkIndex, aTreeSize, 0);
 }
 
 void Challenge::TreeOfWisdomGiveWisdom()
@@ -5165,7 +5165,7 @@ void Challenge::TreeOfWisdomGiveWisdom()
 	{
 		mTreeOfWisdomTalkIndex = std::clamp(aTreeSize - 1, 1, 49);
 	}
-	PvzpLuaScriptHost::EmitEvent("tree_wisdom_speech", mTreeOfWisdomTalkIndex, aTreeSize);
+	PvzpLuaScriptHost::EmitEvent("tree_wisdom_speech", mTreeOfWisdomTalkIndex, aTreeSize, 1);
 }
 
 void Challenge::TreeOfWisdomSayRepeat()
@@ -5189,7 +5189,7 @@ void Challenge::TreeOfWisdomSayRepeat()
 	}
 
 	mChallengeStateCounter = 600;
-	PvzpLuaScriptHost::EmitEvent("tree_wisdom_speech", mTreeOfWisdomTalkIndex, aTreeSize);
+	PvzpLuaScriptHost::EmitEvent("tree_wisdom_speech", mTreeOfWisdomTalkIndex, aTreeSize, 2);
 }
 
 void Challenge::TreeOfWisdomToolUpdate(GridItem* theZenTool)

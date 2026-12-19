@@ -23,9 +23,12 @@ deployment so no key needs to be entered again.
   `pvz.on("tree_wisdom_speech", handler)` in `on_load` and removes it with
   `pvz.off(token)` in `on_unload`; `on_tick` no longer detects speech by
   comparing state.
-- Each event triggers **one request for one aphorism** through the
-  asynchronous `pvz.http_start` / `pvz.http_poll` API. There is no prefetch
-  pool and no quote cache on disk.
+- The event payload has `a = talk_index`, `b = tree_size`, and
+  `c = source`. Sources: `0` = autonomous babble, `1` =
+  `TreeOfWisdomGiveWisdom` after the tree grows from feeding, `2` = repeat.
+  The script ignores sources `0` and `2`, so **one feeding triggers exactly
+  one request for one aphorism** through the asynchronous `pvz.http_start` /
+  `pvz.http_poll` API. There is no prefetch pool and no quote cache on disk.
 - During the request the bubble shows `...`. The script calls
   `pvz.set_tree_wisdom_hold(true)` so this speech's countdown does not expire
   while the model is thinking; that state is released when the response
@@ -42,7 +45,7 @@ deployment so no key needs to be entered again.
 
 ## Host API
 
-`api_version = 7` adds the generic event queue (`pvz.on`/`pvz.off`) and
+`api_version = 8` adds the generic event queue (`pvz.on`/`pvz.off`) and
 `board.challenge.tree_mode`, `tree_speaking`,
 `tree_talk_index` and `tree_size`, plus:
 
@@ -50,7 +53,7 @@ deployment so no key needs to be entered again.
   read only by the Tree of Wisdom draw path; `nil` restores the original string
 - `pvz.set_tree_wisdom_hold(true|false)` - pauses/resumes the Tree of Wisdom
   speech state countdown while waiting for one LLM response
-- `tree_wisdom_speech` event - queued by the host at the start of each new Tree
-  of Wisdom speech; payload `a = talk_index`, `b = tree_size`
+- `tree_wisdom_speech` event - payload `a = talk_index`, `b = tree_size`,
+  `c = source` (`0=babble`, `1=post-feed wisdom`, `2=repeat`)
 
 Original localization strings are never modified.

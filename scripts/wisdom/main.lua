@@ -382,6 +382,9 @@ local function handle_http_result(aResult)
 end
 
 local function on_tree_wisdom_speech(aEvent)
+    if aEvent.c ~= 1 then
+        return
+    end
     local aTalkIndex = aEvent.a
     local aTreeSize = aEvent.b
     state.tree_mode = true
