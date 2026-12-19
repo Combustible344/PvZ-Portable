@@ -694,9 +694,21 @@ int64_t Win32PlatformBackend::GetPerformanceFrequency()
 void Win32PlatformBackend::SleepMs(uint32_t theMilliseconds)
 {
 	if (theMilliseconds == 0)
+	{
 		SwitchToThread();
-	else
-		Sleep(theMilliseconds);
+		return;
+	}
+
+	// Sleep() is not interrupted by input. Wait on the message queue instead,
+	// so mouse/keyboard messages wake the game loop immediately and the next
+	// draw can apply the latest input without waiting out the frame interval.
+	if (mImpl != nullptr && mImpl->hwnd != nullptr)
+	{
+		const DWORD aResult = MsgWaitForMultipleObjects(0, nullptr, FALSE, theMilliseconds, QS_ALLINPUT);
+		if (aResult != WAIT_FAILED)
+			return;
+	}
+	Sleep(theMilliseconds);
 }
 
 bool Win32PlatformBackend::CreateWindow(const PlatformWindowDesc& theDesc)
