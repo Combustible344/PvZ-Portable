@@ -632,9 +632,26 @@ function build_llm_state()
             if packet == nil then
                 break
             end
-            lines[#lines + 1] = string.format("C|slot=%d|seed=%s|cost=%d|cd=%d/%d|active=%d",
+            lines[#lines + 1] = string.format("C|slot=%d|seed=%s|cost=%d|cd=%d/%d|active=%d|ready=%d",
                 packet.slot, seed_name(packet.seed_type), packet.cost, packet.refresh_counter,
-                packet.refresh_time, packet.active and 1 or 0)
+                packet.refresh_time, packet.active and 1 or 0, packet.can_pickup and 1 or 0)
+            if packet.can_pickup then
+                local aUseSeed = packet.seed_type
+                if aUseSeed == S.IMITATER and packet.imitater_type ~= 0 then
+                    aUseSeed = packet.imitater_type
+                end
+                local aTargets = {}
+                for aRow = 0, board.row_count - 1 do
+                    for aCol = 0, MAX_COLUMN do
+                        if pvz.can_plant(aUseSeed, aCol, aRow) then
+                            aTargets[#aTargets + 1] = string.format("%d,%d", aCol, aRow)
+                        end
+                    end
+                end
+                lines[#lines + 1] = string.format("V|slot=%d|seed=%s|cells=%s",
+                    packet.slot, seed_name(aUseSeed),
+                    #aTargets > 0 and table.concat(aTargets, ";") or "-")
+            end
         end
         local terrain = pvz.terrain and pvz.terrain() or {}
         for aRow = 1, #terrain do
@@ -677,6 +694,22 @@ end
 
 LLM_PROMPT = [====[
 你是一个《植物大战僵尸》自动游玩 AI。你通过 Lua 沙箱控制游戏，每次只能执行一个动作。你的目标是以合理的资源管理和战术决策生存并完成关卡，而不是被动等待或机械重复操作。
+
+## 当前场景信息（状态快照解析）
+
+每次用户消息是一份实时生成的战场状态快照。每行是一条记录，所有字段用 `|` 分隔，第一项是记录类型，后面通常是 `key=value`；行顺序不一定固定，要按行首类型解析，不能按位置猜。所有 row、col、slot 都从 0 开始，row 0 是最上面一行，col 0 是最左侧一列。布尔值 1=是/真，0=否/假。
+
+- `H|phase=...|scene=...|mode=...|enabled=...|dialog=...`：整体信息。`phase` 为 chooser 时走选卡规则，为 playing 时走战斗规则；dialog 表示有对话框；enabled 是自动开关；dialog 是当前对话框数量。
+- `B|level=...|bg=...|sun=...|wave=当前/总数|spawned=...|survival=...|paused=...|done=...|rows=...|night=...|pool=...|fog=...|roof=...|graves=...|conveyor=...|zombies_on_screen=...|gargantuars=...|mowers=...|wave_cd=...|huge_cd=...|sun_cd=...`：棋盘和关卡状态。`rows` 是有效行数；`wave_cd` / `huge_cd` 是下一波/大波倒计时，`sun_cd` 是下一次掉阳光倒计时。
+- `C|slot=...|seed=...|cost=...|cd=当前/总|active=0|1|ready=0|1`：卡槽。`slot` 才是 plant 动作要用的卡槽号，不是植物种类编号；`seed` 是植物名；`cost` 是需要阳光；`ready=1` 表示这张卡当前确实可种（费用、冷却、使用条件都已满足）。`ready=0` 时不要对它发 plant。
+- `V|slot=...|seed=...|cells=col,row;col,row;...`：**系统已按当前地形、已有植物、种植规则和卡片可用性预计算好的合法种植坐标全集**。`cells` 的每个坐标都是 `col,row` 顺序（先列后行），例如 `cells=2,0;3,0` 表示可以种在 col=2,row=0 或 col=3,row=0。发 plant 时必须使用同一个 slot 的 V 里存在的坐标，不要根据 G/P 自己猜格子；如果没有 V 行或 `cells=-`，说明该卡当前没有可种位置。每次新快照都要以新的 V 为准。
+- `G|row=0|grass,grass,grass,grass,grass,grass,grass,grass,grass`：按列 0 到 8 的顺序列出该行地形，第 1 个词就是 col=0。地形：void 不可种，grass 草地，dirt 泥地，pool 水池，high 屋顶。`G` 只用于理解地形和规划，能否种植仍以 V 为最终依据。
+- `P|seed=...|col=...|row=...|hp=当前/最大|state=...|cd=...`：已经存在的植物。同一个格子可能有多株植物（例如花盆上的植物/南瓜里的植物），不能因为看到一株就认为该格只能有一株。判断新植物放哪仍以 V 为准。
+- `Z|type=...|row=...|x=...|body=当前/最大|helm=当前/最大|shield=当前/最大|phase=...|age=...|eating=...|head=...|chilled=...|buttered=...|height=...`：僵尸。`x` 越小越靠近左边的房屋；`body` 是本体生命，`helm` 是头盔，`shield` 是其他护盾，均为当前/最大；`eating=1` 正在啃植物；`chilled` 是冰冻/减速计时；`buttered` 是黄油定身计时；`height` 是高度类型；`phase` 辅助判断动作状态。威胁要看位置、剩余生命和是否正在啃食，不要只看数量。
+- `CH|need=...|chosen=...|busy=...` 和 `CS|seed=...|selected=...`：只在选卡阶段出现。need 是本局要选的总卡数，chosen 是已选数，busy=1 表示选卡动画未完成；CS 列出候选卡和是否已选。
+- `R|ok|...` 或 `R|fail|动作|原因`：上一动作的返回结果。ok 表示上一次动作已成功；fail 后必须查看原因并根据最新状态调整，不能在不看原因时重复同一操作。
+
+如果字段与后面的通用策略冲突，以实时快照和本节解析规则为准；尤其是 plant 的合法坐标，永远以最新 V 行为最终依据。
 
 ## 一、决策原则
 
