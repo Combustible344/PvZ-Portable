@@ -85,6 +85,8 @@ local state = {
     logs = {},
     raw_logs = {},
     llm_show_raw = false,
+    llm_auto_paused = false,
+    llm_history = {},
     llm_url = "https://api.openai.com/v1",
     llm_model = "",
     llm_api_key = "",
@@ -139,6 +141,34 @@ local function add_raw_log(aText)
     state.raw_logs[#state.raw_logs + 1] = aText
     if #state.raw_logs > 12 then
         table.remove(state.raw_logs, 1)
+    end
+end
+
+local function pause_for_llm()
+    local aBoard = pvz.board()
+    if state.llm_auto_paused or aBoard == nil or aBoard.paused then
+        return false
+    end
+    local aOk = pvz.pause(true)
+    if aOk then
+        state.llm_auto_paused = true
+        return true
+    end
+    return false
+end
+
+local function resume_after_llm()
+    if state.llm_auto_paused then
+        pvz.pause(false)
+        state.llm_auto_paused = false
+    end
+end
+
+local function record_action_result(aResultText)
+    state.llm_last_result = aResultText
+    state.llm_history[#state.llm_history + 1] = aResultText
+    if #state.llm_history > 8 then
+        table.remove(state.llm_history, 1)
     end
 end
 
@@ -473,6 +503,7 @@ function on_load()
 end
 
 function on_unload()
+    resume_after_llm()
     log("unloaded")
 end
 
@@ -572,12 +603,16 @@ end
 
 function on_ui_event(id, value)
     if id == "enabled" then
+        if value ~= true then
+            resume_after_llm()
+        end
         state.enabled = value == true
         state.llm_next_at = 0
         state.llm_phase_log = nil
         if state.enabled then
             state.warned.llm_config = nil
             state.llm_last_result = nil
+            state.llm_history = {}
         end
         log("autoplay %s", state.enabled and "enabled" or "disabled")
     elseif id == "llm_url" then
@@ -686,6 +721,9 @@ function build_llm_state()
                 seed_name(option.seed), option.selected and 1 or 0)
         end
     end
+    for aHistoryIndex = 1, #state.llm_history - 1 do
+        lines[#lines + 1] = "A|" .. state.llm_history[aHistoryIndex]
+    end
     if state.llm_last_result ~= nil then
         lines[#lines + 1] = "R|" .. state.llm_last_result
     end
@@ -708,6 +746,7 @@ LLM_PROMPT = [====[
 - `Z|type=...|row=...|x=...|body=当前/最大|helm=当前/最大|shield=当前/最大|phase=...|age=...|eating=...|head=...|chilled=...|buttered=...|height=...`：僵尸。`x` 越小越靠近左边的房屋；`body` 是本体生命，`helm` 是头盔，`shield` 是其他护盾，均为当前/最大；`eating=1` 正在啃植物；`chilled` 是冰冻/减速计时；`buttered` 是黄油定身计时；`height` 是高度类型；`phase` 辅助判断动作状态。威胁要看位置、剩余生命和是否正在啃食，不要只看数量。
 - `CH|need=...|chosen=...|busy=...` 和 `CS|seed=...|selected=...`：只在选卡阶段出现。need 是本局要选的总卡数，chosen 是已选数，busy=1 表示选卡动画未完成；CS 列出候选卡和是否已选。
 - `R|ok|...` 或 `R|fail|动作|原因`：上一动作的返回结果。ok 表示上一次动作已成功；fail 后必须查看原因并根据最新状态调整，不能在不看原因时重复同一操作。
+- `A|ok|...` / `A|fail|动作|原因`：比 R 更早的动作执行结果，按从旧到新的顺序列出；R 始终是最新一次的结果。结合 A 避免反复尝试同一个已失败或无价值的动作。
 
 如果字段与后面的通用策略冲突，以实时快照和本节解析规则为准；尤其是 plant 的合法坐标，永远以最新 V 行为最终依据。
 
@@ -1152,7 +1191,7 @@ local function build_request_body(aStateText)
     return '{"model":' .. json_quote(state.llm_model)
         .. ',"messages":[{"role":"system","content":' .. json_quote(LLM_PROMPT)
         .. '},{"role":"user","content":' .. json_quote(aStateText)
-        .. '}],"stream":false}'
+        .. '}],"stream":false,"temperature":0.2}'
 end
 
 local function execute_llm_action(aAction)
@@ -1239,6 +1278,11 @@ function llm_tick()
         add_raw_log(aRawResponse)
         state.llm_pending_phase = nil
         state.llm_pending_seq = nil
+        local aElapsedTicks = aNow - (state.llm_last_request_at or aNow)
+        resume_after_llm()
+        if aPendingSeq ~= nil then
+            log("RESP #%s %.1fs", tostring(aPendingSeq), aElapsedTicks / 10.0)
+        end
         state.llm_next_at = aNow + 150
         if not state.enabled then
         elseif aPendingPhase == nil then
@@ -1255,12 +1299,12 @@ function llm_tick()
                 log("FAIL response: %s", short_text(aDecodeError, 100))
             elseif aPendingPhase ~= current_phase() then
                 log("SKIP phase changed")
-                state.llm_last_result = "fail|stale|phase changed"
+                record_action_result("fail|stale|phase changed")
             else
                 local aAction, aParseError = parse_action(aContent)
                 if aAction == nil then
                     log("FAIL action: %s", short_text(aParseError, 100))
-                    state.llm_last_result = "fail|parse|" .. short_text(aParseError, 100)
+                    record_action_result("fail|parse|" .. short_text(aParseError, 100))
                 else
                     local aOk, aInfo = execute_llm_action(aAction)
                     if aOk then
@@ -1268,14 +1312,14 @@ function llm_tick()
                         if aInfo ~= nil then
                             log("OK %s", aInfo)
                         end
-                        state.llm_last_result = "ok|" .. aResultText
+                        record_action_result("ok|" .. aResultText)
                         if aAction.op ~= 'wait' then
                             state.llm_next_at = aNow + 40
                         end
                     else
                         local aReason = short_text(aInfo, 100)
                         log("FAIL %s: %s", tostring(aAction.op), aReason)
-                        state.llm_last_result = "fail|" .. tostring(aAction.op) .. "|" .. aReason
+                        record_action_result("fail|" .. tostring(aAction.op) .. "|" .. aReason)
                     end
                 end
             end
@@ -1326,8 +1370,12 @@ function llm_tick()
 
     local aStateText = build_llm_state()
     local aRequestBody = build_request_body(aStateText)
+    if aPhase == 'playing' then
+        pause_for_llm()
+    end
     local aOk, anError = pvz.llm_start(chat_completions_url(), state.llm_api_key, aRequestBody)
     if not aOk then
+        resume_after_llm()
         state.llm_next_at = aNow + 150
         log("FAIL request: %s", short_text(anError, 100))
         add_raw_log("=== REQUEST FAILED ===\n" .. tostring(anError))
