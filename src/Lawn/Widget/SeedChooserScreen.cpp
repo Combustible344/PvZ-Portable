@@ -40,7 +40,13 @@
 #include "misc/MTRand.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "widget/WidgetManager.h"
+#include "graphics/MemoryImage.h"
+#include "platform/GamepadManager.h"
+#include "platform/Platform.h"
+#include "../GamepadBoardCursorAssets.inl"
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <memory>
 
 SeedChooserScreen::SeedChooserScreen()
@@ -58,6 +64,7 @@ SeedChooserScreen::SeedChooserScreen()
 	mToolTip = std::make_unique<ToolTipWidget>();
 	mToolTip->mMaxLinesWidth = mApp->GetInteger("SEED_CHOOSER_SCREEN_TOOL_TIP_MAX_LINE_WIDTH", 0);
 	mToolTipSeed = -1;
+	mGamepadSeedIndex = SEED_PEASHOOTER;
 
 	mStartButton = std::make_unique<GameButton>(SeedChooserScreen::SeedChooserScreen_Start);
 	mStartButton->SetLabel("[LETS_ROCK_BUTTON]"); // the localization key name is wrong
@@ -428,6 +435,7 @@ void SeedChooserScreen::Draw(Graphics* g)
 	aBoardFrameG.mTransX -= mX;
 	aBoardFrameG.mTransY -= mY;
 	mMenuButton->Draw(&aBoardFrameG);
+	DrawGamepadCursor(g);
 	mToolTip->Draw(g);
 }
 
@@ -550,6 +558,10 @@ void SeedChooserScreen::Update()
 	mMenuButton->Update();
 	UpdateViewLawn();
 	UpdateCursor();
+	const Sexy::GamepadState* aGamepadState = nullptr;
+	if (mApp->GetDialogCount() == 0 && mApp->mGamepadManager != nullptr)
+		aGamepadState = mApp->mGamepadManager->GetPrimaryState();
+	UpdateGamepad(aGamepadState);
 	MarkDirty();
 }
 
@@ -1142,4 +1154,450 @@ void SeedChooserScreen::UpdateAfterPurchase()
 	}
 	EnableStartButton(mSeedsInBank == mBoard->mSeedBank->mNumPackets);
 	UpdateImitaterButton();
+}
+
+void SeedChooserScreen::MoveGamepadSeed(int theColumnDelta, int theRowDelta)
+{
+	const int aRows = Has7Rows() ? 6 : 5;
+	int aRow = mGamepadSeedIndex / 8;
+	int aColumn = mGamepadSeedIndex % 8;
+	aColumn = std::clamp(aColumn + theColumnDelta, 0, 7);
+	aRow = std::clamp(aRow + theRowDelta, 0, aRows - 1);
+	mGamepadSeedIndex = aRow * 8 + aColumn;
+}
+
+void SeedChooserScreen::ActivateGamepadSeed()
+{
+	// Wait for the short fly-to-bank/chooser animation to settle before
+	// applying the next selection.
+	if (mSeedsInFlight > 0 || mGamepadSeedIndex < 0 || mGamepadSeedIndex >= NUM_SEEDS_IN_CHOOSER)
+		return;
+
+	const SeedType aSeedType = static_cast<SeedType>(mGamepadSeedIndex);
+	if (!mApp->HasSeedType(aSeedType)
+		|| SeedNotAllowedToPick(aSeedType) || SeedNotAllowedDuringTrial(aSeedType))
+	{
+		mApp->PlaySample(SOUND_BUZZER);
+		return;
+	}
+
+	ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
+	if (aChosenSeed.mSeedState == SEED_IN_CHOOSER)
+	{
+		ClickedSeedInChooser(aChosenSeed);
+	}
+	else if (aChosenSeed.mSeedState == SEED_IN_BANK)
+	{
+		if (aChosenSeed.mCrazyDavePicked)
+		{
+			mApp->PlaySample(SOUND_BUZZER);
+			mToolTip->FlashWarning();
+		}
+		else
+		{
+			ClickedSeedInBank(aChosenSeed);
+		}
+	}
+}
+
+void SeedChooserScreen::ReturnGamepadBankSeed()
+{
+	if (mSeedsInFlight > 0 || mSeedsInBank <= 0)
+		return;
+
+	mGamepadBankIndex = std::clamp(mGamepadBankIndex, 0, mSeedsInBank - 1);
+	const SeedType aSeedType = FindSeedInBank(mGamepadBankIndex);
+	if (aSeedType == SEED_NONE)
+		return;
+
+	ClickedSeedInBank(mChosenSeeds[aSeedType]);
+	if (mSeedsInBank <= 0)
+		mGamepadBankIndex = 0;
+	else
+		mGamepadBankIndex = std::min(mGamepadBankIndex, mSeedsInBank - 1);
+}
+
+void SeedChooserScreen::UpdateGamepad(const Sexy::GamepadState* theState)
+{
+	if (theState == nullptr)
+	{
+		mGamepadActive = false;
+		mGamepadSuppressUntilNeutral = false;
+		mGamepadConfirmHeld = false;
+		mGamepadRemoveHeld = false;
+		mGamepadLeftBumperHeld = false;
+		mGamepadRightBumperHeld = false;
+		mGamepadStartHeld = false;
+		mGamepadStoreHeld = false;
+		mGamepadAlmanacHeld = false;
+		mGamepadViewHeld = false;
+		mGamepadBackHeld = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+		return;
+	}
+
+	if (!mGamepadActive)
+	{
+		mGamepadActive = true;
+		mGamepadSuppressUntilNeutral = true;
+		mGamepadConfirmHeld = false;
+		mGamepadRemoveHeld = false;
+		mGamepadLeftBumperHeld = false;
+		mGamepadRightBumperHeld = false;
+		mGamepadStartHeld = false;
+		mGamepadStoreHeld = false;
+		mGamepadAlmanacHeld = false;
+		mGamepadViewHeld = false;
+		mGamepadBackHeld = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+	}
+
+	const int aRows = Has7Rows() ? 6 : 5;
+	if (mGamepadSeedIndex < 0 || mGamepadSeedIndex >= aRows * 8)
+		mGamepadSeedIndex = SEED_PEASHOOTER;
+	if (mSeedsInBank <= 0)
+		mGamepadBankIndex = 0;
+	else
+		mGamepadBankIndex = std::clamp(mGamepadBankIndex, 0, mSeedsInBank - 1);
+
+	const bool aSouth = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
+	const bool aEast = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
+	const bool aStart = theState->buttons[GamepadButtonIndex(GamepadButton::Start)];
+	const bool aWest = theState->buttons[GamepadButtonIndex(GamepadButton::West)];
+	const bool aNorth = theState->buttons[GamepadButtonIndex(GamepadButton::North)];
+	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
+	const bool aLeftStick = theState->buttons[GamepadButtonIndex(GamepadButton::LeftStick)];
+	const bool aLeftBumper = theState->buttons[GamepadButtonIndex(GamepadButton::LeftBumper)];
+	const bool aRightBumper = theState->buttons[GamepadButtonIndex(GamepadButton::RightBumper)];
+	const bool aDpadUp = theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
+	const bool aDpadDown = theState->buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
+	const bool aDpadLeft = theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
+	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
+	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
+	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
+	const bool aNeutral = !aSouth && !aEast && !aStart && !aWest && !aNorth && !aBack && !aLeftStick
+		&& !aLeftBumper && !aRightBumper
+		&& !aDpadUp && !aDpadDown && !aDpadLeft && !aDpadRight
+		&& std::abs(aX) <= 0.35f && std::abs(aY) <= 0.35f;
+	if (mGamepadSuppressUntilNeutral)
+	{
+		if (!aNeutral)
+			return;
+		mGamepadSuppressUntilNeutral = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+	}
+
+	if (mChooseState == CHOOSE_VIEW_LAWN)
+	{
+		if (aSouth)
+		{
+			if (!mGamepadConfirmHeld)
+			{
+				mGamepadConfirmHeld = true;
+				CancelLawnView();
+			}
+		}
+		else
+		{
+			mGamepadConfirmHeld = false;
+		}
+		return;
+	}
+
+	bool aBankMove = false;
+	int aBankDelta = 0;
+	if (aLeftBumper != mGamepadLeftBumperHeld)
+	{
+		mGamepadLeftBumperHeld = aLeftBumper;
+		if (aLeftBumper)
+		{
+			aBankMove = true;
+			aBankDelta = -1;
+		}
+	}
+	if (aRightBumper != mGamepadRightBumperHeld)
+	{
+		mGamepadRightBumperHeld = aRightBumper;
+		if (aRightBumper)
+		{
+			aBankMove = true;
+			aBankDelta = 1;
+		}
+	}
+	if (aBankMove && mSeedsInBank > 0)
+	{
+		mGamepadBankIndex = (mGamepadBankIndex + aBankDelta + mSeedsInBank) % mSeedsInBank;
+		return;
+	}
+
+	int aDirection = -1;
+	if (aDpadUp || aDpadDown || aDpadLeft || aDpadRight)
+	{
+		mGamepadStickDirection = -1;
+		if (aDpadUp)
+			aDirection = 0;
+		else if (aDpadRight)
+			aDirection = 1;
+		else if (aDpadDown)
+			aDirection = 2;
+		else
+			aDirection = 3;
+	}
+	else
+	{
+		const float aMagnitude = std::max(std::abs(aX), std::abs(aY));
+		if (mGamepadStickDirection < 0)
+		{
+			if (aMagnitude >= 0.55f)
+			{
+				if (std::abs(aX) >= std::abs(aY))
+					mGamepadStickDirection = aX > 0.0f ? 1 : 3;
+				else
+					mGamepadStickDirection = aY > 0.0f ? 0 : 2;
+			}
+		}
+		else if (aMagnitude <= 0.35f)
+		{
+			mGamepadStickDirection = -1;
+		}
+		else if (aMagnitude >= 0.55f)
+		{
+			if (std::abs(aX) >= std::abs(aY))
+				mGamepadStickDirection = aX > 0.0f ? 1 : 3;
+			else
+				mGamepadStickDirection = aY > 0.0f ? 0 : 2;
+		}
+		aDirection = mGamepadStickDirection;
+	}
+
+	if (aDirection >= 0)
+	{
+		const uint32_t aNow = PlatformGetTicks();
+		bool aMove = false;
+		if (aDirection != mGamepadDirection)
+		{
+			mGamepadDirection = aDirection;
+			aMove = true;
+			mGamepadNextRepeatTick = aNow + 350;
+		}
+		else if (static_cast<int32_t>(aNow - mGamepadNextRepeatTick) >= 0)
+		{
+			aMove = true;
+			mGamepadNextRepeatTick = aNow + 120;
+		}
+		if (aMove)
+		{
+			switch (aDirection)
+			{
+				case 0: MoveGamepadSeed(0, -1); break;
+				case 1: MoveGamepadSeed(1, 0); break;
+				case 2: MoveGamepadSeed(0, 1); break;
+				case 3: MoveGamepadSeed(-1, 0); break;
+				default: break;
+			}
+			return;
+		}
+	}
+	else
+	{
+		mGamepadDirection = -1;
+	}
+
+	if (aSouth)
+	{
+		if (!mGamepadConfirmHeld)
+		{
+			mGamepadConfirmHeld = true;
+			ActivateGamepadSeed();
+			return;
+		}
+	}
+	else
+	{
+		mGamepadConfirmHeld = false;
+	}
+
+	if (aEast)
+	{
+		if (!mGamepadRemoveHeld)
+		{
+			mGamepadRemoveHeld = true;
+			ReturnGamepadBankSeed();
+			return;
+		}
+	}
+	else
+	{
+		mGamepadRemoveHeld = false;
+	}
+
+	if (aStart)
+	{
+		if (!mGamepadStartHeld)
+		{
+			mGamepadStartHeld = true;
+			if (mSeedsInFlight == 0 && mSeedsInBank == mBoard->mSeedBank->mNumPackets)
+				ButtonDepress(SeedChooserScreen::SeedChooserScreen_Start);
+			else
+				mApp->PlaySample(SOUND_BUZZER);
+			return;
+		}
+	}
+	else
+	{
+		mGamepadStartHeld = false;
+	}
+
+	if (aWest)
+	{
+		if (!mGamepadStoreHeld)
+		{
+			mGamepadStoreHeld = true;
+			if (mApp->CanShowStore())
+				ButtonDepress(SeedChooserScreen::SeedChooserScreen_Store);
+			return;
+		}
+	}
+	else
+	{
+		mGamepadStoreHeld = false;
+	}
+
+	if (aNorth)
+	{
+		if (!mGamepadAlmanacHeld)
+		{
+			mGamepadAlmanacHeld = true;
+			if (mApp->CanShowAlmanac())
+				ButtonDepress(SeedChooserScreen::SeedChooserScreen_Almanac);
+			return;
+		}
+	}
+	else
+	{
+		mGamepadAlmanacHeld = false;
+	}
+
+	if (aLeftStick)
+	{
+		if (!mGamepadViewHeld)
+		{
+			mGamepadViewHeld = true;
+			if (mBoard->mCutScene->IsSurvivalRepick())
+				ButtonDepress(SeedChooserScreen::SeedChooserScreen_ViewLawn);
+			return;
+		}
+	}
+	else
+	{
+		mGamepadViewHeld = false;
+	}
+
+	if (aBack)
+	{
+		if (!mGamepadBackHeld)
+		{
+			mGamepadBackHeld = true;
+			ButtonDepress(SeedChooserScreen::SeedChooserScreen_Menu);
+			return;
+		}
+	}
+	else
+	{
+		mGamepadBackHeld = false;
+	}
+}
+
+void SeedChooserScreen::DrawGamepadCursor(Graphics* g)
+{
+	if (!mGamepadActive || mChooseState == CHOOSE_VIEW_LAWN)
+		return;
+
+	if (mGamepadCursorImage == nullptr)
+	{
+		std::array<uint32_t, static_cast<size_t>(kGamepadSlotFrameWidth) * kGamepadSlotFrameHeight> aPixels{};
+		std::copy_n(kGamepadSlotFramePixels, aPixels.size(), aPixels.begin());
+		auto aImage = std::make_unique<MemoryImage>(mApp);
+		aImage->SetImageMode(true, true);
+		aImage->SetBits(aPixels.data(), kGamepadSlotFrameWidth, kGamepadSlotFrameHeight, true);
+		mGamepadCursorImage = std::move(aImage);
+	}
+
+	if (mGamepadPoolCursorImage == nullptr)
+	{
+		std::array<uint32_t, static_cast<size_t>(kGamepadBoardFrameWidth) * kGamepadBoardFrameHeight> aPixels{};
+		std::copy_n(kGamepadBoardFramePixels, aPixels.size(), aPixels.begin());
+		auto aImage = std::make_unique<MemoryImage>(mApp);
+		aImage->SetImageMode(true, true);
+		aImage->SetBits(aPixels.data(), kGamepadBoardFrameWidth, kGamepadBoardFrameHeight, true);
+		mGamepadPoolCursorImage = std::move(aImage);
+	}
+
+	if (mGamepadLetterImage == nullptr)
+	{
+		std::array<uint32_t, static_cast<size_t>(kGamepadCursorLetterPWidth) * kGamepadCursorLetterPHeight> aPixels{};
+		std::copy_n(kGamepadCursorLetterPPixels, aPixels.size(), aPixels.begin());
+		auto aImage = std::make_unique<MemoryImage>(mApp);
+		aImage->SetImageMode(true, true);
+		aImage->SetBits(aPixels.data(), kGamepadCursorLetterPWidth, kGamepadCursorLetterPHeight, true);
+		mGamepadLetterImage = std::move(aImage);
+	}
+
+	if (mGamepadDigitImage == nullptr)
+	{
+		std::array<uint32_t, static_cast<size_t>(kGamepadCursorDigit1Width) * kGamepadCursorDigit1Height> aPixels{};
+		std::copy_n(kGamepadCursorDigit1Pixels, aPixels.size(), aPixels.begin());
+		auto aImage = std::make_unique<MemoryImage>(mApp);
+		aImage->SetImageMode(true, true);
+		aImage->SetBits(aPixels.data(), kGamepadCursorDigit1Width, kGamepadCursorDigit1Height, true);
+		mGamepadDigitImage = std::move(aImage);
+	}
+
+	if (mGamepadArrowImage == nullptr)
+	{
+		std::array<uint32_t, static_cast<size_t>(kGamepadCursorArrowWidth) * kGamepadCursorArrowHeight> aPixels{};
+		std::copy_n(kGamepadCursorArrowPixels, aPixels.size(), aPixels.begin());
+		auto aImage = std::make_unique<MemoryImage>(mApp);
+		aImage->SetImageMode(true, true);
+		aImage->SetBits(aPixels.data(), kGamepadCursorArrowWidth, kGamepadCursorArrowHeight, true);
+		mGamepadArrowImage = std::move(aImage);
+	}
+
+	// Seed bank cursor: the complete slot frame from the in-level seed bank,
+	// moved by LB/RB. B returns the focused card to the pool.
+	if (mSeedsInBank > 0)
+	{
+		const int aBankIndex = std::clamp(mGamepadBankIndex, 0, mSeedsInBank - 1);
+		if (FindSeedInBank(aBankIndex) != SEED_NONE)
+		{
+			int aBankX;
+			int aBankY;
+			GetSeedPositionInBank(aBankIndex, aBankX, aBankY);
+			const int aFrameX = aBankX - 3;
+			const int aFrameY = aBankY - 3;
+			g->DrawImage(mGamepadCursorImage.get(), aFrameX, aFrameY);
+			if (mGamepadLetterImage != nullptr && mGamepadDigitImage != nullptr && mGamepadArrowImage != nullptr)
+			{
+				// Same static P1 badge as the in-level seed slot: shifted
+				// down slightly from top-edge-centred so it never clips.
+				g->DrawImage(mGamepadLetterImage.get(), aFrameX + 17, aFrameY - 7);
+				g->DrawImage(mGamepadDigitImage.get(), aFrameX + 27, aFrameY - 7);
+				g->DrawImage(mGamepadArrowImage.get(), aFrameX + 18, aFrameY + 12);
+			}
+		}
+	}
+
+	// Seed pool cursor: the open corner bracket, moved by the D-pad or left
+	// stick. A picks the focused pool card.
+	if (mGamepadSeedIndex >= 0 && mGamepadSeedIndex < NUM_SEEDS_IN_CHOOSER)
+	{
+		int aX;
+		int aY;
+		GetSeedPositionInChooser(mGamepadSeedIndex, aX, aY);
+		g->DrawImage(mGamepadPoolCursorImage.get(), aX - 4, aY - 3);
+	}
+
 }

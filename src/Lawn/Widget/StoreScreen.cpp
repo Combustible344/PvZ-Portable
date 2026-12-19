@@ -40,10 +40,17 @@
 #include "../../PvzpLib/Reanimator.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "graphics/ImageFont.h"
+#include "graphics/MemoryImage.h"
 #include "widget/WidgetManager.h"
 #include "AchievementsScreen.h"
+#include "platform/GamepadManager.h"
+#include "platform/Gamepad.h"
+#include "platform/GamepadFocusFrame.inl"
+#include "platform/Platform.h"
 #include <algorithm>
+#include <cmath>
 #include <memory>
+#include <vector>
 
 constexpr const int STORESCREEN_ITEMOFFSET_1_X = 422;
 constexpr const int STORESCREEN_ITEMOFFSET_1_Y = 206;
@@ -156,6 +163,21 @@ StoreScreen::StoreScreen(LawnApp* theApp) : Dialog(nullptr, nullptr, DIALOG_STOR
 	mGoToTreeNow = false;
 	mPurchasedFullVersion = false;
 	mTrialLockedWhenStoreOpened = mApp->IsTrialStageLocked();
+	mGamepadSpot = 0;
+	mGamepadFocusKind = 0;
+	mGamepadActive = false;
+	mGamepadFocusActive = false;
+	mGamepadSuppressUntilNeutral = false;
+	mGamepadDirection = -1;
+	mGamepadStickDirection = -1;
+	mGamepadNextRepeatTick = 0;
+	mGamepadSouthHeld = false;
+	mGamepadEastHeld = false;
+	mGamepadPrevHeld = false;
+	mGamepadNextHeld = false;
+	mGamepadHasMouseSample = false;
+	mGamepadLastMouseX = 0;
+	mGamepadLastMouseY = 0;
 }
 
 StoreScreen::~StoreScreen() = default;
@@ -531,6 +553,55 @@ void StoreScreen::DrawOverlay(Graphics* g)
 			aCoin->Draw(g);
 		}
 	}
+
+	if (mGamepadFocusActive)
+	{
+		Rect aRect(0, 0, 0, 0);
+		if (mGamepadFocusKind == 0)
+		{
+			int aX, aY;
+			GetStorePosition(mGamepadSpot, aX, aY);
+			aRect = Rect(aX, aY, 50, 87);
+		}
+		else if (mGamepadFocusKind == 1)
+		{
+			aRect = Rect(mBackButton->mX, mBackButton->mY, mBackButton->mWidth, mBackButton->mHeight);
+		}
+		else if (mGamepadFocusKind == 2)
+		{
+			aRect = Rect(mPrevButton->mX, mPrevButton->mY, mPrevButton->mWidth, mPrevButton->mHeight);
+		}
+		else if (mGamepadFocusKind == 3)
+		{
+			aRect = Rect(mNextButton->mX, mNextButton->mY, mNextButton->mWidth, mNextButton->mHeight);
+		}
+
+		if (aRect.mWidth > 0 && aRect.mHeight > 0)
+		{
+			if (mGamepadFocusCornerImages[0] == nullptr)
+			{
+				for (size_t i = 0; i < mGamepadFocusCornerImages.size(); ++i)
+				{
+					std::array<uint32_t, static_cast<size_t>(kGamepadFocusCornerWidth) * kGamepadFocusCornerHeight> aPixels{};
+					std::copy_n(kGamepadFocusCornerPixels[i], aPixels.size(), aPixels.begin());
+					auto aImage = std::make_unique<MemoryImage>(mApp);
+					aImage->SetImageMode(true, true);
+					aImage->SetBits(aPixels.data(), kGamepadFocusCornerWidth, kGamepadFocusCornerHeight, true);
+					mGamepadFocusCornerImages[i] = std::move(aImage);
+				}
+			}
+
+			constexpr int kFocusMargin = 3;
+			const int aLeft = aRect.mX - kFocusMargin;
+			const int aTop = aRect.mY - kFocusMargin;
+			const int aRight = aRect.mX + aRect.mWidth + kFocusMargin;
+			const int aBottom = aRect.mY + aRect.mHeight + kFocusMargin;
+			g->DrawImage(mGamepadFocusCornerImages[0].get(), aLeft, aTop);
+			g->DrawImage(mGamepadFocusCornerImages[1].get(), aRight - kGamepadFocusCornerWidth, aTop);
+			g->DrawImage(mGamepadFocusCornerImages[2].get(), aLeft, aBottom - kGamepadFocusCornerHeight);
+			g->DrawImage(mGamepadFocusCornerImages[3].get(), aRight - kGamepadFocusCornerWidth, aBottom - kGamepadFocusCornerHeight);
+		}
+	}
 }
 
 void StoreScreen::SetBubbleText(int theCrazyDaveMessage, int theTime, bool theClickToContinue)
@@ -773,6 +844,10 @@ void StoreScreen::Update()
 	}
 
 	UpdateMouse();
+	const Sexy::GamepadState* aGamepadState = nullptr;
+	if (mApp->GetDialogCount() == 1 && mApp->mGamepadManager != nullptr)
+		aGamepadState = mApp->mGamepadManager->GetPrimaryState();
+	UpdateGamepad(aGamepadState);
 	// store opened in trial mode and now unlocked: the player just purchased the full version
 	if (CanInteractWithButtons() && mTrialLockedWhenStoreOpened && !mApp->IsTrialStageLocked())
 	{
@@ -1125,6 +1200,7 @@ void StoreScreen::AdvanceCrazyDaveDialog()
 
 void StoreScreen::MouseDown(int x, int y, [[maybe_unused]] int theClickCount)
 {
+	mGamepadFocusActive = false;
 	if (mBubbleClickToContinue)
 	{
 		AdvanceCrazyDaveDialog();
@@ -1178,4 +1254,345 @@ void StoreScreen::SetupForIntro(int theDialogIndex)
 	mHatchOpen = false;
 	mBackButton->mLabel = PvzpStringTranslate("[STORE_NEXT_LEVEL_BUTTON]");
 	EnableButtons(false);
+}
+
+void StoreScreen::UpdateGamepad(const Sexy::GamepadState* theState)
+{
+	if (theState == nullptr)
+	{
+		mGamepadActive = false;
+		mGamepadSuppressUntilNeutral = false;
+		mGamepadSouthHeld = false;
+		mGamepadEastHeld = false;
+		mGamepadPrevHeld = false;
+		mGamepadNextHeld = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+		return;
+	}
+
+	if (!mGamepadActive)
+	{
+		mGamepadActive = true;
+		mGamepadSuppressUntilNeutral = true;
+		mGamepadSouthHeld = false;
+		mGamepadEastHeld = false;
+		mGamepadPrevHeld = false;
+		mGamepadNextHeld = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+	}
+
+	if (mApp->mWidgetManager != nullptr)
+	{
+		const int aMouseX = mApp->mWidgetManager->mLastMouseX;
+		const int aMouseY = mApp->mWidgetManager->mLastMouseY;
+		if (!mGamepadHasMouseSample)
+		{
+			mGamepadHasMouseSample = true;
+			mGamepadLastMouseX = aMouseX;
+			mGamepadLastMouseY = aMouseY;
+		}
+		else if (aMouseX != mGamepadLastMouseX || aMouseY != mGamepadLastMouseY)
+		{
+			// Mouse hover still wins while the mouse is being moved.
+			mGamepadFocusActive = false;
+			mGamepadLastMouseX = aMouseX;
+			mGamepadLastMouseY = aMouseY;
+		}
+	}
+
+	const bool aSouth = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
+	const bool aEast = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
+	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
+	const bool aPrev = theState->buttons[GamepadButtonIndex(GamepadButton::LeftBumper)];
+	const bool aNext = theState->buttons[GamepadButtonIndex(GamepadButton::RightBumper)];
+	const bool aDpadUp = theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
+	const bool aDpadDown = theState->buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
+	const bool aDpadLeft = theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
+	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
+	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
+	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
+	const float aStickMagnitude = std::max(std::abs(aX), std::abs(aY));
+	bool aNeutral = !aSouth && !aEast && !aBack && !aPrev && !aNext
+		&& !aDpadUp && !aDpadDown && !aDpadLeft && !aDpadRight
+		&& aStickMagnitude <= 0.35f;
+	if (mGamepadSuppressUntilNeutral)
+	{
+		if (!aNeutral)
+			return;
+		mGamepadSuppressUntilNeutral = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+	}
+
+	int aDirection = -1;
+	if (aDpadUp || aDpadDown || aDpadLeft || aDpadRight)
+	{
+		mGamepadStickDirection = -1;
+		if (aDpadUp)
+			aDirection = 0;
+		else if (aDpadRight)
+			aDirection = 1;
+		else if (aDpadDown)
+			aDirection = 2;
+		else
+			aDirection = 3;
+	}
+	else
+	{
+		if (mGamepadStickDirection < 0)
+		{
+			if (aStickMagnitude >= 0.55f)
+			{
+				if (std::abs(aX) >= std::abs(aY))
+					mGamepadStickDirection = aX > 0.0f ? 1 : 3;
+				else
+					mGamepadStickDirection = aY > 0.0f ? 0 : 2;
+			}
+		}
+		else if (aStickMagnitude <= 0.35f)
+		{
+			mGamepadStickDirection = -1;
+		}
+		else if (aStickMagnitude >= 0.55f)
+		{
+			if (std::abs(aX) >= std::abs(aY))
+				mGamepadStickDirection = aX > 0.0f ? 1 : 3;
+			else
+				mGamepadStickDirection = aY > 0.0f ? 0 : 2;
+		}
+		aDirection = mGamepadStickDirection;
+	}
+
+	const bool aSouthPressed = aSouth && !mGamepadSouthHeld;
+	const bool aEastPressed = (aEast || aBack) && !mGamepadEastHeld;
+	const bool aPrevPressed = aPrev && !mGamepadPrevHeld;
+	const bool aNextPressed = aNext && !mGamepadNextHeld;
+	mGamepadSouthHeld = aSouth;
+	mGamepadEastHeld = aEast || aBack;
+	mGamepadPrevHeld = aPrev;
+	mGamepadNextHeld = aNext;
+
+	if (aSouth || aEast || aBack || aPrev || aNext || aDirection >= 0)
+		mGamepadFocusActive = true;
+
+	struct GamepadFocusTarget
+	{
+		int kind;
+		int spot;
+		Rect rect;
+	};
+	auto aCollectFocusTargets = [this]()
+	{
+		std::vector<GamepadFocusTarget> aTargets;
+		for (int i = 0; i < MAX_PAGE_SPOTS; ++i)
+		{
+			const StoreItem aItemType = GetStoreItemType(i);
+			if (aItemType == STORE_ITEM_INVALID || IsItemUnavailable(aItemType))
+				continue;
+			int aX, aY;
+			GetStorePosition(i, aX, aY);
+			aTargets.push_back({ 0, i, Rect(aX, aY, 50, 87) });
+		}
+		if (!mBackButton->mDisabled)
+			aTargets.push_back({ 1, 0, Rect(mBackButton->mX, mBackButton->mY, mBackButton->mWidth, mBackButton->mHeight) });
+		if (!mPrevButton->mDisabled)
+			aTargets.push_back({ 2, 0, Rect(mPrevButton->mX, mPrevButton->mY, mPrevButton->mWidth, mPrevButton->mHeight) });
+		if (!mNextButton->mDisabled)
+			aTargets.push_back({ 3, 0, Rect(mNextButton->mX, mNextButton->mY, mNextButton->mWidth, mNextButton->mHeight) });
+		return aTargets;
+	};
+
+	auto aHighlightFocus = [this]()
+	{
+		if (!mGamepadFocusActive)
+			return;
+		const bool aBack = mGamepadFocusKind == 1;
+		const bool aPrev = mGamepadFocusKind == 2;
+		const bool aNext = mGamepadFocusKind == 3;
+		mBackButton->mIsOver = aBack;
+		mPrevButton->mIsOver = aPrev;
+		mNextButton->mIsOver = aNext;
+		if (mGamepadFocusKind == 0)
+		{
+			const StoreItem aItemType = GetStoreItemType(mGamepadSpot);
+			if (aItemType != STORE_ITEM_INVALID && !IsItemUnavailable(aItemType))
+				mMouseOverItem = aItemType;
+		}
+		else
+		{
+			mMouseOverItem = STORE_ITEM_INVALID;
+		}
+	};
+
+	if (aEastPressed)
+	{
+		ButtonDepress(StoreScreen::StoreScreen_Back);
+		return;
+	}
+
+	if (mBubbleClickToContinue)
+	{
+		if (aSouthPressed)
+			AdvanceCrazyDaveDialog();
+		return;
+	}
+
+	if (!CanInteractWithButtons())
+		return;
+
+	if (aPrevPressed || aNextPressed)
+	{
+		ButtonDepress(aPrevPressed ? StoreScreen::StoreScreen_Prev : StoreScreen::StoreScreen_Next);
+		mGamepadSpot = 0;
+		mGamepadFocusKind = 0;
+		for (int i = 0; i < MAX_PAGE_SPOTS; ++i)
+		{
+			const StoreItem aItemType = GetStoreItemType(i);
+			if (aItemType != STORE_ITEM_INVALID && !IsItemUnavailable(aItemType))
+			{
+				mGamepadSpot = i;
+				break;
+			}
+		}
+		aHighlightFocus();
+		return;
+	}
+
+	if (aDirection >= 0)
+	{
+		const uint32_t aNow = PlatformGetTicks();
+		bool aMove = false;
+		if (aDirection != mGamepadDirection)
+		{
+			mGamepadDirection = aDirection;
+			aMove = true;
+			mGamepadNextRepeatTick = aNow + 350;
+		}
+		else if (static_cast<int32_t>(aNow - mGamepadNextRepeatTick) >= 0)
+		{
+			aMove = true;
+			mGamepadNextRepeatTick = aNow + 120;
+		}
+
+		if (aMove)
+		{
+			const auto aTargets = aCollectFocusTargets();
+			const GamepadFocusTarget* aCurrent = nullptr;
+			for (const GamepadFocusTarget& aTarget : aTargets)
+			{
+				if (aTarget.kind == mGamepadFocusKind && aTarget.spot == mGamepadSpot)
+				{
+					aCurrent = &aTarget;
+					break;
+				}
+			}
+			if (aCurrent == nullptr)
+			{
+				if (!aTargets.empty())
+				{
+					mGamepadFocusKind = aTargets.front().kind;
+					mGamepadSpot = aTargets.front().spot;
+				}
+				aHighlightFocus();
+				return;
+			}
+
+			const double aCurrentX = aCurrent->rect.mX + aCurrent->rect.mWidth / 2.0;
+			const double aCurrentY = aCurrent->rect.mY + aCurrent->rect.mHeight / 2.0;
+			const GamepadFocusTarget* aBest = nullptr;
+			double aBestScore = 0.0;
+			for (const GamepadFocusTarget& aTarget : aTargets)
+			{
+				if (aTarget.kind == aCurrent->kind && aTarget.spot == aCurrent->spot)
+					continue;
+				const double aCandidateX = aTarget.rect.mX + aTarget.rect.mWidth / 2.0;
+				const double aCandidateY = aTarget.rect.mY + aTarget.rect.mHeight / 2.0;
+				const double aDx = aCandidateX - aCurrentX;
+				const double aDy = aCandidateY - aCurrentY;
+				double aPrimary = 0.0;
+				double aPerpendicular = 0.0;
+				switch (aDirection)
+				{
+					case 0: aPrimary = -aDy; aPerpendicular = std::abs(aDx); break;
+					case 1: aPrimary = aDx; aPerpendicular = std::abs(aDy); break;
+					case 2: aPrimary = aDy; aPerpendicular = std::abs(aDx); break;
+					case 3: aPrimary = -aDx; aPerpendicular = std::abs(aDy); break;
+					default: break;
+				}
+				if (aPrimary <= 0.0)
+					continue;
+				if (aPerpendicular > aPrimary * 1.1 + 48.0)
+					continue;
+				const bool anOverlap = (aDirection == 0 || aDirection == 2)
+					? (aTarget.rect.mX < aCurrent->rect.mX + aCurrent->rect.mWidth
+						&& aTarget.rect.mX + aTarget.rect.mWidth > aCurrent->rect.mX)
+					: (aTarget.rect.mY < aCurrent->rect.mY + aCurrent->rect.mHeight
+						&& aTarget.rect.mY + aTarget.rect.mHeight > aCurrent->rect.mY);
+				const double aScore = aPrimary + aPerpendicular * (anOverlap ? 0.5 : 2.0);
+				if (aBest == nullptr || aScore < aBestScore)
+				{
+					aBest = &aTarget;
+					aBestScore = aScore;
+				}
+			}
+			if (aBest != nullptr)
+			{
+				mGamepadFocusKind = aBest->kind;
+				mGamepadSpot = aBest->spot;
+			}
+			aHighlightFocus();
+			return;
+		}
+	}
+	else
+	{
+		mGamepadDirection = -1;
+	}
+
+	if (aSouthPressed)
+	{
+		if (mGamepadFocusKind == 1)
+		{
+			ButtonPress(StoreScreen::StoreScreen_Back);
+			ButtonDepress(StoreScreen::StoreScreen_Back);
+			return;
+		}
+		if (mGamepadFocusKind == 2 || mGamepadFocusKind == 3)
+		{
+			const int aButtonId = mGamepadFocusKind == 2 ? StoreScreen::StoreScreen_Prev : StoreScreen::StoreScreen_Next;
+			ButtonPress(aButtonId);
+			ButtonDepress(aButtonId);
+			mGamepadSpot = 0;
+			mGamepadFocusKind = 0;
+			for (int i = 0; i < MAX_PAGE_SPOTS; ++i)
+			{
+				const StoreItem aItemType = GetStoreItemType(i);
+				if (aItemType != STORE_ITEM_INVALID && !IsItemUnavailable(aItemType))
+				{
+					mGamepadSpot = i;
+					break;
+				}
+			}
+			aHighlightFocus();
+			return;
+		}
+
+		const StoreItem aItemType = GetStoreItemType(mGamepadSpot);
+		if (aItemType != STORE_ITEM_INVALID && !IsItemUnavailable(aItemType))
+		{
+			aHighlightFocus();
+			int aItemX, aItemY;
+			GetStorePosition(mGamepadSpot, aItemX, aItemY);
+			MouseDown(aItemX + 25, aItemY + 43, 1);
+			// MouseDown() marks the pointer as the active source; this call
+			// came from the gamepad, so keep the focused-item highlight.
+			mGamepadFocusActive = true;
+			aHighlightFocus();
+		}
+		return;
+	}
+
+	aHighlightFocus();
 }

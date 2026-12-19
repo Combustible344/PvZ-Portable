@@ -641,6 +641,16 @@ int SexyAppBase::GetDialogCount()
 	return static_cast<int>(mDialogMap.size());
 }
 
+bool SexyAppBase::IsGameplayGamepadInputActive()
+{
+	return false;
+}
+
+bool SexyAppBase::IsSceneGamepadFocusOverridden()
+{
+	return IsGameplayGamepadInputActive();
+}
+
 void SexyAppBase::AddDialog(int theDialogId, Dialog* theDialog)
 {
 	KillDialog(theDialogId);

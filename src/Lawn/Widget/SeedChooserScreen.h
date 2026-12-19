@@ -35,6 +35,8 @@ class ToolTipWidget;
 namespace Sexy
 {
 class MTRand;
+struct GamepadState;
+class Image;
 }
 
 class ChosenSeed
@@ -133,6 +135,35 @@ public:
 	void                    KeyDown(KeyCode theKey) override;
 	void                    KeyChar(char theChar) override;
 	void                    UpdateAfterPurchase();
+	void                    UpdateGamepad(const Sexy::GamepadState* theState);
+	void                    DrawGamepadCursor(Graphics* g);
+
+private:
+	void                    MoveGamepadSeed(int theColumn, int theRow);
+	void                    ActivateGamepadSeed();
+	void                    ReturnGamepadBankSeed();
+
+	int                     mGamepadSeedIndex = 0;
+	int                     mGamepadBankIndex = 0;
+	bool                    mGamepadActive = false;
+	bool                    mGamepadSuppressUntilNeutral = false;
+	bool                    mGamepadConfirmHeld = false;
+	bool                    mGamepadRemoveHeld = false;
+	bool                    mGamepadLeftBumperHeld = false;
+	bool                    mGamepadRightBumperHeld = false;
+	bool                    mGamepadStartHeld = false;
+	bool                    mGamepadStoreHeld = false;
+	bool                    mGamepadAlmanacHeld = false;
+	bool                    mGamepadViewHeld = false;
+	bool                    mGamepadBackHeld = false;
+	int                     mGamepadDirection = -1;
+	int                     mGamepadStickDirection = -1;
+	uint32_t                mGamepadNextRepeatTick = 0;
+	std::unique_ptr<Sexy::Image> mGamepadCursorImage;
+	std::unique_ptr<Sexy::Image> mGamepadPoolCursorImage;
+	std::unique_ptr<Sexy::Image> mGamepadLetterImage;
+	std::unique_ptr<Sexy::Image> mGamepadDigitImage;
+	std::unique_ptr<Sexy::Image> mGamepadArrowImage;
 };
 
 #endif

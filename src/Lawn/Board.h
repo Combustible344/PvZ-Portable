@@ -51,6 +51,7 @@ constexpr const int PROGRESS_METER_COUNTER = 150;
 class LawnApp;
 class CursorObject;
 class CursorPreview;
+class GamepadBoardCursor;
 class GameButton;
 class MessageWidget;
 class SeedBank;
@@ -136,6 +137,7 @@ public:
 	DataArray<GridItem>				mGridItems;
 	std::unique_ptr<CursorObject>		mCursorObject;
 	std::unique_ptr<CursorPreview>		mCursorPreview;
+	std::unique_ptr<GamepadBoardCursor>	mGamepadCursor;
 	std::unique_ptr<MessageWidget>		mAdvice;
 	std::unique_ptr<SeedBank>			mSeedBank;
 	std::unique_ptr<GameButton>			mMenuButton;

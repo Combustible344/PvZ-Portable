@@ -344,6 +344,27 @@ void GamepadFocus::Update(const GamepadState* theState)
 	if (mApp == nullptr || mApp->mWidgetManager == nullptr)
 		return;
 
+	if (mApp->IsSceneGamepadFocusOverridden())
+	{
+		// A scene-specific controller owns the gamepad. Hide the generic UI
+		// focus frame and require neutral input before menu focus can act
+		// again after the player returns to a dialog/menu.
+		if (mFocusVisible || mFocusedWidget != nullptr || mFocusRect.mWidth != 0 || mFocusRect.mHeight != 0)
+		{
+			mFocusedWidget = nullptr;
+			mFocusVisible = false;
+			mFocusRect = Rect(0, 0, 0, 0);
+			MarkFocusDirty();
+		}
+		mHasController = theState != nullptr;
+		mSuppressUntilNeutral = true;
+		mConfirmHeld = false;
+		mBackHeld = false;
+		mActiveDirection = -1;
+		mStickDirection = -1;
+		return;
+	}
+
 	if (theState == nullptr)
 	{
 		if (mHasController)

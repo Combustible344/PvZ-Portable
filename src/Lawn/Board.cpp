@@ -36,6 +36,7 @@
 #include "SeedPacket.h"
 #include "Projectile.h"
 #include "CursorObject.h"
+#include "GamepadBoardCursor.h"
 #include "ToolTipWidget.h"
 #include "MessageWidget.h"
 #include "LawnCommon.h"
@@ -74,6 +75,7 @@
 #include "sound/SoundInstance.h"
 #include "Widget/AchievementsScreen.h"
 #include "platform/Platform.h"
+#include "platform/GamepadManager.h"
 
 constexpr const int ZOMBIE_COUNTDOWN_FIRST_WAVE = 1800;
 constexpr const int ZOMBIE_COUNTDOWN = 2500;
@@ -110,6 +112,7 @@ Board::Board(LawnApp* theApp)
 	mLevel = 0;
 	mCursorObject = std::make_unique<CursorObject>();
 	mCursorPreview = std::make_unique<CursorPreview>();
+	mGamepadCursor = std::make_unique<GamepadBoardCursor>(this);
 	mSeedBank = std::make_unique<SeedBank>();
 	mCutScene = std::make_unique<CutScene>();
 	mSpecialGraveStoneX = -1;
@@ -4390,6 +4393,8 @@ void Board::PickUpTool(GameObjectType theObjectType)
 
 void Board::MouseDown(int x, int y, int theClickCount)
 {
+	if (mGamepadCursor != nullptr)
+		mGamepadCursor->NotifyMouseInput();
 	UpdateMousePosition();
 	Widget::MouseDown(x, y, theClickCount);
 	mIgnoreMouseUp = !CanInteractWithBoardButtons();
@@ -5742,6 +5747,7 @@ void Board::Update()
 		mChallenge->Update();
 		mCursorPreview->mVisible = false;
 		mCursorObject->mVisible = false;
+		mGamepadCursor->Update(nullptr);
 		return;
 	}
 
@@ -5794,7 +5800,10 @@ void Board::Update()
 	UpdateLayers();
 
 	if (mTimeStopCounter > 0)
+	{
+		mGamepadCursor->Update(nullptr);
 		return;
+	}
 
 	mEffectCounter++;
 	if (StageHasPool() && !mIceTrapCounter && mApp->mGameScene != GameScenes::SCENE_ZOMBIES_WON && !mCutScene->IsSurvivalRepick())
@@ -5811,11 +5820,20 @@ void Board::Update()
 	UpdateGridItems();
 	UpdateFwoosh();
 	UpdateGame();
+	if (mGamepadCursor != nullptr)
+	{
+		const GamepadState* aGamepadState = nullptr;
+		if (mApp->IsGameplayGamepadInputActive() && mApp->mGamepadManager != nullptr)
+			aGamepadState = mApp->mGamepadManager->GetPrimaryState();
+		mGamepadCursor->Update(aGamepadState);
+	}
 	UpdateFog();
 	mChallenge->Update();
 	UpdateLevelEndSequence();
 	mPrevMouseX = mApp->mWidgetManager->mLastMouseX;
 	mPrevMouseY = mApp->mWidgetManager->mLastMouseY;
+	if (mGamepadCursor != nullptr)
+		mGamepadCursor->SyncCobCannonAim();
 }
 
 void Board::UpdateLayers()
@@ -6563,6 +6581,8 @@ void Board::DrawGameObjects(Graphics* g)
 		}
 	}
 
+	if (mGamepadCursor != nullptr)
+		mGamepadCursor->Draw(*g);
 }
 
 bool Board::HasProgressMeter()

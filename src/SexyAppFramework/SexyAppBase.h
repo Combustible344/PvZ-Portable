@@ -492,6 +492,12 @@ public:
 	virtual bool			KillDialog(int theDialogId);
 	virtual bool			KillDialog(Dialog* theDialog);
 	virtual int				GetDialogCount();
+	// True when the active game wants raw gamepad input for its own in-level
+	// cursors instead of the generic UI focus navigator.
+	virtual bool			IsGameplayGamepadInputActive();
+	// True when the current scene (lawn, seed chooser, ...) owns the gamepad
+	// through a scene-specific controller instead of generic UI focus.
+	virtual bool			IsSceneGamepadFocusOverridden();
 	virtual void			ModalOpen();
 	virtual void			ModalClose();
 	void					DialogButtonPress(int theDialogId, int theButtonId) override;

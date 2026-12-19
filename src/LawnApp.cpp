@@ -723,6 +723,26 @@ Dialog* LawnApp::DoDialog(int theDialogId, bool isModal, const std::string& theD
 	return aDialog;
 }
 
+bool LawnApp::IsGameplayGamepadInputActive()
+{
+	if (mBoard == nullptr || mGameScene != GameScenes::SCENE_PLAYING || mBoard->mPaused
+		|| mBoard->mBoardFadeOutCounter >= 0 || GetDialogCount() > 0
+		|| mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF)
+	{
+		return false;
+	}
+	return true;
+}
+
+bool LawnApp::IsSceneGamepadFocusOverridden()
+{
+	if (mSeedChooserScreen != nullptr && mGameScene == GameScenes::SCENE_LEVEL_INTRO && GetDialogCount() == 0)
+		return true;
+	if (GetDialog(Dialogs::DIALOG_STORE) != nullptr && GetDialogCount() == 1)
+		return true;
+	return IsGameplayGamepadInputActive();
+}
+
 Dialog* LawnApp::DoDialogDelay(int theDialogId, bool isModal, const std::string& theDialogHeader, const std::string& theDialogLines, const std::string& theDialogFooter, int theButtonMode)
 {
 	LawnDialog* aDialog = (LawnDialog*)SexyAppBase::DoDialog(theDialogId, isModal, theDialogHeader, theDialogLines, theDialogFooter, theButtonMode);

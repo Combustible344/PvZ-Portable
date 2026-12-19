@@ -26,6 +26,7 @@
 #include "../System/PlayerInfo.h"
 #include "../../PvzpLib/DataArray.h"
 #include "widget/Dialog.h"
+#include <array>
 #include <memory>
 //using namespace std;
 using namespace Sexy;
@@ -36,6 +37,10 @@ constexpr const int MAX_PURCHASES = 80;
 class Coin;
 class LawnApp;
 class NewLawnButton;
+namespace Sexy
+{
+struct GamepadState;
+}
 
 class StoreScreen : public Dialog
 {
@@ -75,6 +80,22 @@ public:
 	bool                        mGoToTreeNow;
 	bool                        mPurchasedFullVersion;
 	bool                        mTrialLockedWhenStoreOpened;
+	int                         mGamepadSpot;
+	int                         mGamepadFocusKind;
+	bool                        mGamepadActive;
+	bool                        mGamepadFocusActive;
+	bool                        mGamepadSuppressUntilNeutral;
+	int                         mGamepadDirection;
+	int                         mGamepadStickDirection;
+	uint32_t                    mGamepadNextRepeatTick;
+	bool                        mGamepadSouthHeld;
+	bool                        mGamepadEastHeld;
+	bool                        mGamepadPrevHeld;
+	bool                        mGamepadNextHeld;
+	bool                        mGamepadHasMouseSample;
+	int                         mGamepadLastMouseX;
+	int                         mGamepadLastMouseY;
+	std::array<std::unique_ptr<Image>, 4> mGamepadFocusCornerImages;
 
 public:
 	StoreScreen(LawnApp* theApp);
@@ -109,6 +130,7 @@ public:
 	void                        MouseDown(int x, int y, int theClickCount) override;
 	void             EnableButtons(bool theEnable);
 	void                        SetupForIntro(int theDialogIndex);
+	void                        UpdateGamepad(const Sexy::GamepadState* theState);
 };
 
 class StoreScreenOverlay : public Widget

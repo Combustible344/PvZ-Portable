@@ -200,6 +200,8 @@ public:
 	void							DoPauseDialog();
 	void							FinishModelessDialogs();
 	Dialog*							DoDialog(int theDialogId, bool isModal, const std::string& theDialogHeader, const std::string& theDialogLines, const std::string& theDialogFooter, int theButtonMode) override;
+	bool							IsGameplayGamepadInputActive() override;
+	bool							IsSceneGamepadFocusOverridden() override;
 	virtual Dialog*					DoDialogDelay(int theDialogId, bool isModal, const std::string& theDialogHeader, const std::string& theDialogLines, const std::string& theDialogFooter, int theButtonMode);
 	void							Shutdown() override;
 	void							ShutdownHook() override;

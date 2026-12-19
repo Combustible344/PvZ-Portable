@@ -11,6 +11,7 @@ small platform interface, and each supported OS provides an implementation.
 | `platform/PlatformBackend.h`, `platform/Platform.cpp` | Backend interface, `PlatformCapabilities` policy flags, debug-output hook and runtime selection. |
 | `platform/Input.cpp` | Platform-neutral event dispatch, text input helpers, demo input recording, keyboard/mouse forwarding into `WidgetManager`. |
 | `platform/Gamepad.h`, `platform/GamepadManager.cpp`, `platform/GamepadFocus.cpp` | Shared normalized gamepad state, connected-device snapshot/hotplug tracking, and gamepad focus navigation over focusable widgets. |
+| `Lawn/GamepadBoardCursor.cpp` | In-level gamepad control: a seed-slot cursor and a board-grid cursor, wired into the existing SeedPacket/Board planting and shovel paths. |
 | `platform/Window.cpp` | Backend-neutral `SexyAppBase::MakeWindow` / fullscreen logic. |
 | `platform/AudioOutputDevice.h` | PCM output sink contract used by the shared audio engine and implemented by `Win32Audio.cpp` / `AndroidAudio.cpp`. |
 | `sound/` | Game-facing `SoundManager` / `MusicInterface` contracts, OpenMPT music, and the shared OS-agnostic `SoftwareAudio.cpp` engine (OGG/AU decoding and software mixer). |
@@ -95,10 +96,110 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   return to neutral after background/focus transitions. The focused widget
   pointer is only compared by address when candidates are refreshed, and its
   last drawn rectangle is cached for safe overlay drawing.
+- **In-level gamepad cursors:** when `LawnApp::IsGameplayGamepadInputActive()`
+  is true (playing scene, no dialog/pause/cutscene), `GamepadFocus` hides the
+  menu focus overlay (via `LawnApp::IsSceneGamepadFocusOverridden()`) and
+  `GamepadBoardCursor` owns the controller. The left
+  bumper / right bumper moves the slot cursor through the live seed bank
+  (wrapping), and the dpad / left stick moves a separate lawn-grid cursor
+  (clamped to the valid board). South / A picks the selected packet through
+  `SeedPacket::MouseDown` and feeds the board-grid cell through
+  `Board::MouseDownWithPlant`, keeping the seed held on invalid cells. On a
+  ready Cob Cannon, South/A selects it through `Plant::MouseDown` and enters
+  the `COBCANNON_TARGET` aim cursor; Dpad/stick moves the aim with the grid,
+  South/A fires through `MouseDownCobcannonFire` after the same 30-tick
+  guard as the mouse, and East/B cancels aiming. The crosshair keeps the
+  mouse cursor's visual anchor and follows the same 90 ms grid-slide
+  animation as the gamepad bracket, so the two move together. East /
+  B cancels a held seed, then is a hold-to-dig command: holding it for about
+  350 ms picks up the shovel and applies it to the current cell through the
+  existing `PickUpTool` / `MouseDownWithTool` path exactly once; releasing
+  earlier cancels. During the hold the bracket squeezes inward as a charge
+  indicator and an animated `IMAGE_SHOVEL` icon at original size repeatedly
+  thrusts forward and back along the 270-degree direction, with no scaling
+  or sideways shake. The
+  slot frame is drawn after game objects with the embedded 1x
+  `slot_frame_p1_colored.png`; the board frame is stretched to the lawn cell
+  (80x100, or 80x85 for pool/roof/garden cells) and carries the P1 letter,
+  digit and pointer from the original player-cursor composite above the
+  frame. The board P1 pointer continuously bobs up and down; the P1 badge
+  added to the seed-slot frame is packed tightly against its pointer and
+  shifted slightly down from top-edge-centred so the top seed bank keeps it
+  on-screen (its pointer stays static). Only P1 has an in-level cursor. The
+  logical mouse pointer is
+  never moved or hidden. The board P1 cursor is also never hidden when the
+  mouse is used; mouse movement/clicks remain live and own the normal
+  preview/carried-seed positioning and take over input, while fresh gamepad
+  input switches back. While gamepad mode is active, every collectible Coin
+  drop (sun, money, seed packets, present awards, etc.) is auto-collected
+  through `Coin::MouseDown`. The board cursor slides between
+  cells (90 ms ease-out) and gives a short scale pulse after a successful
+  planting. Input is
+  re-armed only after neutral when returning from a
+  dialog/pause, and automatic planting effects such as sun cost, cooldown,
+  placement checks, sounds and tutorial progress remain owned by the
+  original game logic. Start opens the Options dialog through the same
+  `LawnApp::DoNewOptions` path used by Escape in every board mode. In every
+  Zen Garden backdrop, X opens the Shop and Y moves to the next unlocked
+  garden scene; X also opens the shop from Tree of Wisdom via its own
+  `TreeOfWisdomOpenStore` entry, and Y wraps back to the main Garden.
+- **Seed chooser gamepad cursor:** while `SeedChooserScreen` is shown,
+  `LawnApp::IsSceneGamepadFocusOverridden()` hands the controller to
+  `SeedChooserScreen::UpdateGamepad()` (generic UI focus remains active for
+  modal dialogs over the chooser). Dpad/left stick moves a cursor over the
+  8-column seed pool (repeat delay 350 ms, interval 120 ms), drawing the
+  embedded `board_bracket_p1_colored.png` corner bracket around the focused
+  pool card. South/A picks a pool card through `ClickedSeedInChooser`.
+  Independently, LB/RB moves a cursor over the occupied slots in the seed
+  bank (wrapping), drawing the full `slot_frame_p1_colored.png` frame plus
+  the same down-shifted static P1 badge; East/B returns that
+  bank-focused card through `ClickedSeedInBank`. Start activates
+  Let's Rock only when all slots are full; X opens Shop, Y opens Almanac,
+  left-stick click uses View Lawn on survival re-picks and Back opens Menu.
+  The selected seed, bank index, sun/cooldown checks and sounds still come
+  from the existing chooser state machine.
+- **Zen Garden gamepad cursor:** the board cursor follows the actual
+  `GetSpecialGridPlacements()` entries (32 on the greenhouse grid, eight
+  scattered spots in Mushroom/Aquarium), using their 80x85 bounds. D-pad/left
+  stick picks the nearest placement in that on-screen direction, so the 8x4
+  greenhouse arrangement works like a grid while the irregular layouts still
+  land on the real pots. Tree of Wisdom instead uses one cursor covering a
+  tighter small-tree rectangle; South/A feeds it tree food via `PickUpTool` /
+  `MouseDownWithTool`, and Y wraps from Tree of Wisdom back to the main
+  Garden. In Tree of Wisdom, either shoulder button (LB/RB or LT/RT) picks
+  up the Tree Food from the single top slot so South/A can feed the tree.
+  Left/right bumper/trigger cycles the
+  available garden tools (watering can, fertilizer, bug spray, phonograph,
+  chocolate, glove, money sign, wheelbarrow); South/A applies the selected
+  tool at the focused cell and South/A on a held glove plant moves it through
+  `Board::MouseDownWithPlant`. In Garden (and Tree of Wisdom), the first
+  East/B press clears a held tool/plant cursor; when no tool is held it opens
+  the Options menu. Pickup and
+  application go through `Board::PickUpTool` and
+  `Board::MouseDownWithTool`, so item counts, tutorial progress and Garden
+  behavior stay in the original logic. Because feeding tools select the
+  plant via `Plant::mHighlighted`, the gamepad cursor clears and reapplies
+  that flag for the plant in its focused Garden cell before applying a tool.
+- **Store gamepad cursor:** while the Store dialog is the only dialog open,
+  `LawnApp::IsSceneGamepadFocusOverridden()` routes input to
+  `StoreScreen::UpdateGamepad()`, which spatially focuses both the eight shop
+  spots and the enabled Back / Prev / Next controls. Dpad/left stick moves
+  focus between them (350 ms repeat delay, then 120 ms). Focused items show
+  the existing item highlight via `mMouseOverItem`; focused controls use
+  their normal `mIsOver` hover visuals. A four-corner P1 focus frame is
+  drawn around whichever target is focused. South/A activates the focused target
+  (items take the same path as `StoreScreen::MouseDown`, including messages,
+  sold-out/unavailable checks and `PurchaseItem`; controls use
+  `ButtonDepress`). LB/RB switches store pages and East/B or Back exits the
+  Store. Mouse movement keeps mouse-hover highlights in control, as on the
+  board.
 - The previous SDL-based desktop, Emscripten and Nintendo Switch adapters were
   removed. CMake currently supports Windows and Android targets.
-- Remaining gamepad work: action mapping configuration, per-player channels,
-  input hints, remapping, vibration, motion and touchpad capabilities.
+- Remaining gamepad work: dedicated controllers for scenes that still hit-test
+  custom regions or use non-Widget `GameButton`s (Almanac, mini-games
+  and challenge screens, Almanac etc.); action mapping
+  configuration, per-player channels, input hints, remapping, vibration,
+  motion and touchpad capabilities.
   `GamepadState` keeps normalized buttons/axes/triggers and per-device
   capability fields so those layers can be added without changing platform
   code.
