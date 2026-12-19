@@ -1185,7 +1185,7 @@ namespace
 			else if (aType == "log")
 			{
 				const std::string aId = ReadString("id");
-				float aHeight = 110.0f;
+				float aHeight = 0.0f;
 				lua_getfield(aLua, -1, "height");
 				if (lua_isnumber(aLua, -1))
 					aHeight = static_cast<float>(lua_tonumber(aLua, -1));
@@ -1220,8 +1220,10 @@ namespace
 				std::vector<char> aBuffer(aLogText.begin(), aLogText.end());
 				aBuffer.push_back('\0');
 				const std::string aLabel = "##" + aId;
+				const float aAvailableHeight = ImGui::GetContentRegionAvail().y;
+				const float aLogHeight = aHeight > 0.0f ? aHeight : std::max(60.0f, aAvailableHeight);
 				ImGui::InputTextMultiline(aLabel.c_str(), aBuffer.data(), aBuffer.size(),
-					ImVec2(ImGui::GetContentRegionAvail().x, aHeight), ImGuiInputTextFlags_ReadOnly);
+					ImVec2(ImGui::GetContentRegionAvail().x, aLogHeight), ImGuiInputTextFlags_ReadOnly);
 			}
 			else if (!aType.empty())
 			{
