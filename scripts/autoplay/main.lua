@@ -867,6 +867,8 @@ local function execute_llm_action(aAction)
         if not aOk then
             return nil, tostring(aReason)
         end
+        state.llm_start_pending = true
+        state.llm_start_pending_at = (pvz.app() or {}).app_counter or 0
         return true
     elseif aOperation == 'plant' then
         local aSlot, aCol, aRow = to_integer(aAction.slot), to_integer(aAction.col), to_integer(aAction.row)
@@ -943,6 +945,15 @@ function llm_tick()
     end
     local aPhase = current_phase()
     local aBoard = pvz.board()
+    local aNow = (pvz.app() or {}).app_counter or 0
+    if aPhase ~= 'chooser' then
+        state.llm_start_pending = false
+    elseif state.llm_start_pending then
+        if aNow - (state.llm_start_pending_at or 0) < 200 then
+            return
+        end
+        state.llm_start_pending = false
+    end
     if aPhase == 'chooser' then
         local aChooser = pvz.chooser()
         if aChooser == nil or aChooser.busy then
@@ -962,7 +973,6 @@ function llm_tick()
         return
     end
 
-    local aNow = (pvz.app() or {}).app_counter or 0
     if aNow < (state.llm_next_at or 0) then
         return
     end

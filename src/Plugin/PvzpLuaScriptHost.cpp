@@ -558,7 +558,8 @@ namespace
 			return 1;
 		}
 		lua_createtable(theLua, 0, 8);
-		SetTableInteger(theLua, "need", aChooser->mNumSeedsToChoose);
+		const int aNeed = aApp->mBoard->mSeedBank->mNumPackets;
+		SetTableInteger(theLua, "need", aNeed);
 		SetTableInteger(theLua, "chosen", aChooser->mSeedsInBank);
 		SetTableBool(theLua, "busy", aChooser->mSeedsInFlight > 0);
 		lua_createtable(theLua, 0, 0);
@@ -617,9 +618,12 @@ namespace
 			return PushResult(theLua, "not choosing seeds");
 		if (aChooser->mSeedsInFlight > 0)
 			return PushResult(theLua, "seed animation in progress");
-		if (aChooser->mSeedsInBank < aChooser->mNumSeedsToChoose)
+		const int aNeed = aApp->mBoard->mSeedBank->mNumPackets;
+		if (aChooser->mSeedsInBank < aNeed)
 			return PushResult(theLua, "not enough seeds chosen");
 		aChooser->OnStartButton();
+		if (aApp->GetDialogCount() > 0)
+			return PushResult(theLua, "start needs confirmation dialog");
 		return PushResult(theLua, nullptr);
 	}
 
