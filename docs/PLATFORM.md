@@ -152,11 +152,11 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   pool card. South/A picks a pool card through `ClickedSeedInChooser`.
   Independently, LB/RB moves a cursor over the occupied slots in the seed
   bank (wrapping), drawing the full `slot_frame_p1_colored.png` frame plus
-  the same down-shifted static P1 badge; right-stick click returns that
-  bank-focused card through `ClickedSeedInBank`. Start activates
+  the same down-shifted static P1 badge; East/B returns that bank-focused
+  card through `ClickedSeedInBank`. Start activates
   Let's Rock only when all slots are full; X opens Shop, Y opens Almanac,
-  left-stick click uses View Lawn on survival re-picks, and East/B or Back
-  opens Menu. The same D-pad/left-stick cursor can move down from the bottom
+  left-stick click uses View Lawn on survival re-picks and Back opens Menu.
+  The same D-pad/left-stick cursor can move down from the bottom
   seed row (or right from its last column) to the Imitater card when it is
   available. It uses the same seed-pool corner bracket; South/A opens
   `ImitaterDialog` for picking the copied seed, whose 8x5 grid uses the same

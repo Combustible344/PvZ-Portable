@@ -1310,7 +1310,6 @@ void SeedChooserScreen::UpdateGamepad(const Sexy::GamepadState* theState)
 	const bool aNorth = theState->buttons[GamepadButtonIndex(GamepadButton::North)];
 	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
 	const bool aLeftStick = theState->buttons[GamepadButtonIndex(GamepadButton::LeftStick)];
-	const bool aRightStick = theState->buttons[GamepadButtonIndex(GamepadButton::RightStick)];
 	const bool aLeftBumper = theState->buttons[GamepadButtonIndex(GamepadButton::LeftBumper)];
 	const bool aRightBumper = theState->buttons[GamepadButtonIndex(GamepadButton::RightBumper)];
 	const bool aDpadUp = theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
@@ -1319,7 +1318,7 @@ void SeedChooserScreen::UpdateGamepad(const Sexy::GamepadState* theState)
 	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
 	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
 	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
-	const bool aNeutral = !aSouth && !aEast && !aStart && !aWest && !aNorth && !aBack && !aLeftStick && !aRightStick
+	const bool aNeutral = !aSouth && !aEast && !aStart && !aWest && !aNorth && !aBack && !aLeftStick
 		&& !aLeftBumper && !aRightBumper
 		&& !aDpadUp && !aDpadDown && !aDpadLeft && !aDpadRight
 		&& std::abs(aX) <= 0.35f && std::abs(aY) <= 0.35f;
@@ -1462,21 +1461,7 @@ void SeedChooserScreen::UpdateGamepad(const Sexy::GamepadState* theState)
 		mGamepadConfirmHeld = false;
 	}
 
-	if (aEast || aBack)
-	{
-		if (!mGamepadBackHeld)
-		{
-			mGamepadBackHeld = true;
-			ButtonDepress(SeedChooserScreen::SeedChooserScreen_Menu);
-			return;
-		}
-	}
-	else
-	{
-		mGamepadBackHeld = false;
-	}
-
-	if (aRightStick)
+	if (aEast)
 	{
 		if (!mGamepadRemoveHeld)
 		{
@@ -1550,6 +1535,20 @@ void SeedChooserScreen::UpdateGamepad(const Sexy::GamepadState* theState)
 	else
 	{
 		mGamepadViewHeld = false;
+	}
+
+	if (aBack)
+	{
+		if (!mGamepadBackHeld)
+		{
+			mGamepadBackHeld = true;
+			ButtonDepress(SeedChooserScreen::SeedChooserScreen_Menu);
+			return;
+		}
+	}
+	else
+	{
+		mGamepadBackHeld = false;
 	}
 
 }
