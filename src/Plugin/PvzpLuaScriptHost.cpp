@@ -1,5 +1,6 @@
 #include "Plugin/PvzpLuaScriptHost.h"
 #include "Plugin/PvzpImGuiHost.h"
+#include "Plugin/PvzpLlmHttp.h"
 
 #include "LawnApp.h"
 #include "Lawn/Board.h"
@@ -660,6 +661,53 @@ namespace
 		return PushResult(theLua, nullptr);
 	}
 
+	int LuaLlmStart(lua_State* theLua)
+	{
+		size_t aLength = 0;
+		const char* aUrl = luaL_checklstring(theLua, 1, &aLength);
+		const std::string anUrl(aUrl, aLength);
+		const char* aKey = luaL_checklstring(theLua, 2, &aLength);
+		const std::string anApiKey(aKey, aLength);
+		const char* aBody = luaL_checklstring(theLua, 3, &aLength);
+		const std::string aRequestBody(aBody, aLength);
+		std::string anError;
+		if (!PvzpLlmHttp::Start(anUrl, anApiKey, aRequestBody, anError))
+		{
+			lua_pushboolean(theLua, 0);
+			lua_pushlstring(theLua, anError.data(), anError.size());
+			return 2;
+		}
+		lua_pushboolean(theLua, 1);
+		return 1;
+	}
+
+	int LuaLlmBusy(lua_State* theLua)
+	{
+		lua_pushboolean(theLua, PvzpLlmHttp::Busy() ? 1 : 0);
+		return 1;
+	}
+
+	int LuaLlmPoll(lua_State* theLua)
+	{
+		bool anOk = false;
+		int aStatus = 0;
+		std::string aBody;
+		std::string anError;
+		if (!PvzpLlmHttp::TakeResult(anOk, aStatus, aBody, anError))
+		{
+			lua_pushnil(theLua);
+			return 1;
+		}
+		lua_createtable(theLua, 0, 4);
+		SetTableBool(theLua, "ok", anOk);
+		SetTableInteger(theLua, "status", aStatus);
+		lua_pushlstring(theLua, aBody.data(), aBody.size());
+		lua_setfield(theLua, -2, "body");
+		lua_pushlstring(theLua, anError.data(), anError.size());
+		lua_setfield(theLua, -2, "error");
+		return 1;
+	}
+
 	int LuaRequestReload(lua_State* theLua)
 	{
 		if (gCallingScript != nullptr)
@@ -724,6 +772,9 @@ namespace
 			{ "start_level", &LuaStartLevel },
 			{ "shovel", &LuaShovel },
 			{ "pause", &LuaPause },
+			{ "llm_start", &LuaLlmStart },
+			{ "llm_busy", &LuaLlmBusy },
+			{ "llm_poll", &LuaLlmPoll },
 			{ "reload", &LuaRequestReload },
 			{ "log", &LuaLog },
 		};
@@ -1327,6 +1378,7 @@ namespace PvzpLuaScriptHost
 	void Shutdown()
 	{
 		gShuttingDown = true;
+		PvzpLlmHttp::Shutdown();
 		for (ScriptInstance& aScript : gScripts)
 			CloseScriptState(aScript);
 		gScripts.clear();
@@ -1351,6 +1403,7 @@ namespace PvzpLuaScriptHost
 
 		if (!theEnabled)
 		{
+			PvzpLlmHttp::Shutdown();
 			for (ScriptInstance& aScript : gScripts)
 				CloseScriptState(aScript);
 			gScripts.clear();

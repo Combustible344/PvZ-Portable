@@ -455,15 +455,32 @@ function on_unload()
     log("unloaded")
 end
 
+local function current_phase()
+    local app = pvz.app()
+    if app == nil then
+        return "other"
+    end
+    if app.choosing_seeds then
+        return "chooser"
+    end
+    local board = pvz.board()
+    if app.game_scene == SCENE_PLAYING and board ~= nil then
+        return board.level_complete and "ended" or "playing"
+    end
+    return "other"
+end
+
 function on_tick()
     local app = pvz.app()
     if app == nil then
         state.board_info = nil
+        llm_tick()
         return
     end
     local board = pvz.board()
     if board == nil then
         state.board_info = nil
+        llm_tick()
         return
     end
     state.board_info = {
@@ -477,13 +494,11 @@ function on_tick()
         paused = board.paused,
         level_complete = board.level_complete,
     }
-    if board.paused or board.level_complete or not state.enabled then
-        return
+    if state.enabled and not board.paused and not board.level_complete then
+        pvz.collect_drops()
     end
 
-    -- The LLM decision loop is not wired yet. Only sun collection is automatic;
-    -- never plant, pick seeds or start a level without a model decision.
-    pvz.collect_drops()
+    llm_tick()
 end
 
 function ui_layout()
@@ -528,15 +543,25 @@ end
 function on_ui_event(id, value)
     if id == "enabled" then
         state.enabled = value == true
+        state.llm_next_at = 0
+        if state.enabled then
+            state.warned.llm_config = nil
+        end
         log("autoplay %s", state.enabled and "enabled" or "disabled")
     elseif id == "llm_url" then
         state.llm_url = value
+        state.llm_next_at = 0
+        state.warned.llm_config = nil
         save_llm_config()
     elseif id == "llm_model" then
         state.llm_model = value
+        state.llm_next_at = 0
+        state.warned.llm_config = nil
         save_llm_config()
     elseif id == "llm_api_key" then
         state.llm_api_key = value
+        state.llm_next_at = 0
+        state.warned.llm_config = nil
         save_llm_config()
     end
 end
@@ -618,3 +643,340 @@ Use zero-based row/col/slot. Terrain rows: void=none, grass, dirt, pool, high=ro
 State is a pipe-delimited compact snapshot. H=phase/resource; B=board; C=card slot with cost,
 cooldown and active; G=terrain by row; P=plant; Z=zombie; CH/CS=seed chooser and options.
 ]]
+
+local JSON_ESCAPE = { ['"'] = '\\"', ['\\'] = '\\\\', ['\b'] = '\\b', ['\f'] = '\\f', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' }
+
+local function json_quote(value)
+    return '"' .. tostring(value):gsub('[%z\1-\31\\"]', function(aChar)
+        return JSON_ESCAPE[aChar] or string.format('\\u%04x', string.byte(aChar))
+    end) .. '"'
+end
+
+local function json_decode(text)
+    local pos = 1
+    local function skip()
+        local _, aStop = string.find(text, '^%s*', pos)
+        pos = aStop + 1
+    end
+    local parse_value
+    local function parse_string()
+        pos = pos + 1
+        local aOut = {}
+        while pos <= #text do
+            local aChar = string.sub(text, pos, pos)
+            if aChar == '"' then
+                pos = pos + 1
+                return table.concat(aOut)
+            elseif aChar == '\\' then
+                pos = pos + 1
+                local aEsc = string.sub(text, pos, pos)
+                pos = pos + 1
+                local aMap = { ['"'] = '"', ['\\'] = '\\', ['/'] = '/', b = '\b', f = '\f', n = '\n', r = '\r', t = '\t' }
+                if aEsc == 'u' then
+                    local aHex = string.sub(text, pos, pos + 3)
+                    pos = pos + 4
+                    local aCode = tonumber(aHex, 16)
+                    if aCode ~= nil and not (aCode >= 0xD800 and aCode <= 0xDFFF) then
+                        aOut[#aOut + 1] = utf8.char(aCode)
+                    else
+                        aOut[#aOut + 1] = '?'
+                    end
+                elseif aMap[aEsc] ~= nil then
+                    aOut[#aOut + 1] = aMap[aEsc]
+                else
+                    error('bad JSON escape')
+                end
+            else
+                aOut[#aOut + 1] = aChar
+                pos = pos + 1
+            end
+        end
+        error('unterminated JSON string')
+    end
+    local function parse_number()
+        local aNumber = string.match(text, '^-?%d+%.?%d*[eE]?[+-]?%d*', pos)
+        if aNumber == nil then
+            error('bad JSON number')
+        end
+        pos = pos + #aNumber
+        return tonumber(aNumber)
+    end
+    parse_value = function()
+        skip()
+        local aChar = string.sub(text, pos, pos)
+        if aChar == '"' then
+            return parse_string()
+        elseif aChar == '{' then
+            pos = pos + 1
+            local aObject = {}
+            skip()
+            if string.sub(text, pos, pos) == '}' then
+                pos = pos + 1
+                return aObject
+            end
+            while true do
+                skip()
+                if string.sub(text, pos, pos) ~= '"' then
+                    error('expected JSON object key')
+                end
+                local aKey = parse_string()
+                skip()
+                if string.sub(text, pos, pos) ~= ':' then
+                    error('expected JSON colon')
+                end
+                pos = pos + 1
+                aObject[aKey] = parse_value()
+                skip()
+                local aSep = string.sub(text, pos, pos)
+                pos = pos + 1
+                if aSep == '}' then
+                    return aObject
+                elseif aSep ~= ',' then
+                    error('expected JSON comma')
+                end
+            end
+        elseif aChar == '[' then
+            pos = pos + 1
+            local aArray = {}
+            skip()
+            if string.sub(text, pos, pos) == ']' then
+                pos = pos + 1
+                return aArray
+            end
+            while true do
+                aArray[#aArray + 1] = parse_value()
+                skip()
+                local aSep = string.sub(text, pos, pos)
+                pos = pos + 1
+                if aSep == ']' then
+                    return aArray
+                elseif aSep ~= ',' then
+                    error('expected JSON array comma')
+                end
+            end
+        elseif string.sub(text, pos, pos + 3) == 'true' then
+            pos = pos + 4
+            return true
+        elseif string.sub(text, pos, pos + 4) == 'false' then
+            pos = pos + 5
+            return false
+        elseif string.sub(text, pos, pos + 3) == 'null' then
+            pos = pos + 4
+            return nil
+        elseif aChar == '-' or string.match(aChar, '%d') then
+            return parse_number()
+        end
+        error('unexpected JSON character')
+    end
+    skip()
+    local aValue = parse_value()
+    skip()
+    if pos <= #text then
+        error('trailing JSON content')
+    end
+    return aValue
+end
+
+local function decode_llm_content(aBody)
+    local aParsed, aRoot = pcall(json_decode, aBody)
+    if not aParsed then
+        return nil, 'invalid HTTP response JSON: ' .. tostring(aRoot)
+    end
+    local aChoices = type(aRoot) == 'table' and aRoot.choices or nil
+    if type(aChoices) ~= 'table' or type(aChoices[1]) ~= 'table' then
+        return nil, 'response has no choices'
+    end
+    local aMessage = aChoices[1].message
+    if type(aMessage) ~= 'table' or type(aMessage.content) ~= 'string' then
+        return nil, 'response has no message.content'
+    end
+    local aContent = aMessage.content:gsub('^%s*```[%w_-]*%s*', ''):gsub('%s*```%s*$', '')
+    local aFirst = aContent:find('{', 1, true)
+    local aLast = aContent:match('.*()}')
+    if aFirst ~= nil and aLast ~= nil and aLast >= aFirst then
+        aContent = aContent:sub(aFirst, aLast)
+    end
+    return aContent
+end
+
+local function parse_action(aText)
+    local aParsed, aResult = pcall(json_decode, aText)
+    if not aParsed then
+        return nil, tostring(aResult)
+    end
+    if type(aResult) ~= 'table' then
+        return nil, 'action is not an object'
+    end
+    return aResult
+end
+
+local function to_integer(aValue)
+    local aNumber = tonumber(aValue)
+    if aNumber == nil or aNumber ~= math.floor(aNumber) then
+        return nil
+    end
+    return math.floor(aNumber)
+end
+
+local function resolve_seed(aValue)
+    if type(aValue) == 'string' then
+        local aNamed = S[string.upper(aValue)]
+        if aNamed ~= nil then
+            return aNamed
+        end
+    end
+    return to_integer(aValue)
+end
+
+local function chat_completions_url()
+    local aUrl = state.llm_url:gsub('/+$', '')
+    if not aUrl:match('/chat/completions$') then
+        aUrl = aUrl .. '/chat/completions'
+    end
+    return aUrl
+end
+
+local function build_request_body(aStateText)
+    return '{"model":' .. json_quote(state.llm_model)
+        .. ',"messages":[{"role":"system","content":' .. json_quote(LLM_PROMPT)
+        .. '},{"role":"user","content":' .. json_quote(aStateText)
+        .. '}],"stream":false}'
+end
+
+local function execute_llm_action(aAction)
+    local aOperation = aAction.op
+    if aOperation == 'wait' then
+        return true
+    elseif aOperation == 'pick' or aOperation == 'unpick' then
+        local aSeed = resolve_seed(aAction.seed)
+        if aSeed == nil then
+            return nil, 'invalid seed'
+        end
+        local aSelected = aOperation == 'pick' and aAction.selected ~= false
+        local aOk, aReason = pvz.pick_seed(aSeed, aSelected)
+        if not aOk then
+            return nil, tostring(aReason)
+        end
+        return true
+    elseif aOperation == 'start' then
+        local aOk, aReason = pvz.start_level()
+        if not aOk then
+            return nil, tostring(aReason)
+        end
+        return true
+    elseif aOperation == 'plant' then
+        local aSlot, aCol, aRow = to_integer(aAction.slot), to_integer(aAction.col), to_integer(aAction.row)
+        if aSlot == nil or aCol == nil or aRow == nil then
+            return nil, 'missing slot/col/row'
+        end
+        local aOk, aReason = pvz.use_seed(aSlot, aCol, aRow)
+        if not aOk then
+            return nil, tostring(aReason)
+        end
+        return true
+    elseif aOperation == 'shovel' then
+        local aCol, aRow = to_integer(aAction.col), to_integer(aAction.row)
+        if aCol == nil or aRow == nil then
+            return nil, 'missing col/row'
+        end
+        local aOk, aReason = pvz.shovel(aCol, aRow)
+        if not aOk then
+            return nil, tostring(aReason)
+        end
+        return true
+    elseif aOperation == 'pause' then
+        local aPause = aAction.value == true
+        local aOk, aReason = pvz.pause(aPause)
+        if not aOk then
+            return nil, tostring(aReason)
+        end
+        state.llm_paused_by_model = aPause
+        return true
+    end
+    return nil, 'unknown op: ' .. tostring(aOperation)
+end
+
+function llm_tick()
+    local aResult = pvz.llm_poll()
+    if aResult ~= nil then
+        local aNow = (pvz.app() or {}).app_counter or 0
+        local aPendingPhase = state.llm_pending_phase
+        state.llm_pending_phase = nil
+        state.llm_next_at = aNow + 150
+        if not state.enabled then
+            log("LLM response ignored (autoplay off)")
+        elseif aPendingPhase == nil then
+            log("LLM response ignored (no pending request)")
+        elseif not aResult.ok then
+            log("LLM HTTP error status=%s: %s", tostring(aResult.status), tostring(aResult.error))
+        else
+            local aContent, aDecodeError = decode_llm_content(aResult.body)
+            if aContent == nil then
+                log("LLM response error: %s", tostring(aDecodeError))
+            elseif aPendingPhase ~= current_phase() then
+                log("LLM action ignored (phase changed)")
+            else
+                local aAction, aParseError = parse_action(aContent)
+                if aAction == nil then
+                    log("LLM action JSON error: %s", tostring(aParseError))
+                else
+                    local aOk, aError = execute_llm_action(aAction)
+                    if aOk then
+                        log("LLM action: %s", aContent:gsub('%s+', ' '))
+                        if aAction.op ~= 'wait' then
+                            state.llm_next_at = aNow + 40
+                        end
+                    else
+                        log("LLM action rejected: %s", tostring(aError))
+                    end
+                end
+            end
+        end
+    end
+
+    if not state.enabled then
+        return
+    end
+    local aPhase = current_phase()
+    local aBoard = pvz.board()
+    if aPhase == 'chooser' then
+        local aChooser = pvz.chooser()
+        if aChooser == nil or aChooser.busy then
+            return
+        end
+    elseif aPhase == 'playing' then
+        if aBoard == nil or aBoard.level_complete then
+            return
+        end
+        if aBoard.paused and not state.llm_paused_by_model then
+            return
+        end
+    else
+        return
+    end
+    if pvz.llm_busy() then
+        return
+    end
+
+    local aNow = (pvz.app() or {}).app_counter or 0
+    if aNow < (state.llm_next_at or 0) then
+        return
+    end
+    if state.llm_url == '' or state.llm_model == '' then
+        state.llm_next_at = aNow + 150
+        warn_once('llm_config', 'LLM not configured: fill Base URL and Model')
+        return
+    end
+
+    local aStateText = build_llm_state()
+    local aOk, anError = pvz.llm_start(chat_completions_url(), state.llm_api_key, build_request_body(aStateText))
+    if not aOk then
+        state.llm_next_at = aNow + 150
+        log("LLM request failed: %s", tostring(anError))
+        return
+    end
+    state.llm_request_seq = (state.llm_request_seq or 0) + 1
+    state.llm_pending_phase = aPhase
+    state.llm_last_request_at = aNow
+    log("LLM request #%d phase=%s state=%d bytes", state.llm_request_seq, aPhase, #aStateText)
+end
