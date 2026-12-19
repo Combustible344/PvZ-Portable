@@ -133,6 +133,14 @@ local function log(fmt, ...)
     end
 end
 
+local function short_text(value, max_length)
+    local aText = tostring(value or ''):gsub('%s+', ' ')
+    if #aText > max_length then
+        aText = aText:sub(1, max_length) .. '...'
+    end
+    return aText
+end
+
 local function warn_once(key, fmt, ...)
     if state.warned[key]
         then
@@ -452,7 +460,7 @@ local function try_pumpkins(ctx)
 end
 
 function on_load()
-    log("loaded: waiting for a normal playing board; ImGui panel is on")
+    log("loaded")
 end
 
 function on_unload()
@@ -850,7 +858,7 @@ end
 local function execute_llm_action(aAction)
     local aOperation = aAction.op
     if aOperation == 'wait' then
-        return true
+        return true, nil
     elseif aOperation == 'pick' or aOperation == 'unpick' then
         local aSeed = resolve_seed(aAction.seed)
         if aSeed == nil then
@@ -861,7 +869,7 @@ local function execute_llm_action(aAction)
         if not aOk then
             return nil, tostring(aReason)
         end
-        return true
+        return true, string.format("%s %s", aSelected and "pick" or "unpick", seed_name(aSeed))
     elseif aOperation == 'start' then
         local aOk, aReason = pvz.start_level()
         if not aOk then
@@ -869,27 +877,36 @@ local function execute_llm_action(aAction)
         end
         state.llm_start_pending = true
         state.llm_start_pending_at = (pvz.app() or {}).app_counter or 0
-        return true
+        return true, 'start'
     elseif aOperation == 'plant' then
         local aSlot, aCol, aRow = to_integer(aAction.slot), to_integer(aAction.col), to_integer(aAction.row)
         if aSlot == nil or aCol == nil or aRow == nil then
             return nil, 'missing slot/col/row'
         end
+        local aPacket = pvz.seed_packet(aSlot)
+        local aSeedName = aPacket ~= nil and seed_name(aPacket.seed_type) or ("slot " .. tostring(aSlot))
         local aOk, aReason = pvz.use_seed(aSlot, aCol, aRow)
         if not aOk then
             return nil, tostring(aReason)
         end
-        return true
+        return true, string.format("plant %s slot=%d col=%d row=%d", aSeedName, aSlot, aCol, aRow)
     elseif aOperation == 'shovel' then
         local aCol, aRow = to_integer(aAction.col), to_integer(aAction.row)
         if aCol == nil or aRow == nil then
             return nil, 'missing col/row'
         end
+        local aSeedName = 'plant'
+        for _, aPlant in ipairs(pvz.plants()) do
+            if aPlant.col == aCol and aPlant.row == aRow then
+                aSeedName = seed_name(aPlant.seed_type)
+                break
+            end
+        end
         local aOk, aReason = pvz.shovel(aCol, aRow)
         if not aOk then
             return nil, tostring(aReason)
         end
-        return true
+        return true, string.format("shovel %s col=%d row=%d", aSeedName, aCol, aRow)
     elseif aOperation == 'pause' then
         local aPause = aAction.value == true
         local aOk, aReason = pvz.pause(aPause)
@@ -897,7 +914,7 @@ local function execute_llm_action(aAction)
             return nil, tostring(aReason)
         end
         state.llm_paused_by_model = aPause
-        return true
+        return true, aPause and 'pause' or 'resume'
     end
     return nil, 'unknown op: ' .. tostring(aOperation)
 end
@@ -910,30 +927,35 @@ function llm_tick()
         state.llm_pending_phase = nil
         state.llm_next_at = aNow + 150
         if not state.enabled then
-            log("LLM response ignored (autoplay off)")
         elseif aPendingPhase == nil then
-            log("LLM response ignored (no pending request)")
         elseif not aResult.ok then
-            log("LLM HTTP error status=%s: %s", tostring(aResult.status), tostring(aResult.error))
+            local aDetail = short_text(aResult.error, 80)
+            if aDetail ~= '' then
+                log("FAIL HTTP %s: %s", tostring(aResult.status), aDetail)
+            else
+                log("FAIL HTTP %s", tostring(aResult.status))
+            end
         else
             local aContent, aDecodeError = decode_llm_content(aResult.body)
             if aContent == nil then
-                log("LLM response error: %s", tostring(aDecodeError))
+                log("FAIL response: %s", short_text(aDecodeError, 100))
             elseif aPendingPhase ~= current_phase() then
-                log("LLM action ignored (phase changed)")
+                log("SKIP phase changed")
             else
                 local aAction, aParseError = parse_action(aContent)
                 if aAction == nil then
-                    log("LLM action JSON error: %s", tostring(aParseError))
+                    log("FAIL action: %s", short_text(aParseError, 100))
                 else
-                    local aOk, aError = execute_llm_action(aAction)
+                    local aOk, aInfo = execute_llm_action(aAction)
                     if aOk then
-                        log("LLM action: %s", aContent:gsub('%s+', ' '))
+                        if aInfo ~= nil then
+                            log("OK %s", aInfo)
+                        end
                         if aAction.op ~= 'wait' then
                             state.llm_next_at = aNow + 40
                         end
                     else
-                        log("LLM action rejected: %s", tostring(aError))
+                        log("FAIL %s: %s", tostring(aAction.op), short_text(aInfo, 100))
                     end
                 end
             end
@@ -978,7 +1000,7 @@ function llm_tick()
     end
     if state.llm_url == '' or state.llm_model == '' then
         state.llm_next_at = aNow + 150
-        warn_once('llm_config', 'LLM not configured: fill Base URL and Model')
+        warn_once('llm_config', 'Need Base URL + Model')
         return
     end
 
@@ -986,11 +1008,10 @@ function llm_tick()
     local aOk, anError = pvz.llm_start(chat_completions_url(), state.llm_api_key, build_request_body(aStateText))
     if not aOk then
         state.llm_next_at = aNow + 150
-        log("LLM request failed: %s", tostring(anError))
+        log("FAIL request: %s", short_text(anError, 100))
         return
     end
     state.llm_request_seq = (state.llm_request_seq or 0) + 1
     state.llm_pending_phase = aPhase
     state.llm_last_request_at = aNow
-    log("LLM request #%d phase=%s state=%d bytes", state.llm_request_seq, aPhase, #aStateText)
 end
