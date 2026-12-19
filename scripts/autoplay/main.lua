@@ -590,15 +590,22 @@ function build_llm_state()
     local phase = current_phase()
 
     local lines = {}
-    lines[#lines + 1] = string.format("H|phase=%s|scene=%s|mode=%s|enabled=%s",
+    lines[#lines + 1] = string.format("H|phase=%s|scene=%s|mode=%s|enabled=%s|dialog=%d",
         phase, tostring(app and app.game_scene or -1), tostring(app and app.game_mode or -1),
-        state.enabled and "1" or "0")
+        state.enabled and "1" or "0", app and app.dialog_count or 0)
     if board ~= nil then
         lines[#lines + 1] = string.format(
-            "B|level=%d|bg=%d|sun=%d|wave=%d/%d|spawned=%d|survival=%d|paused=%d|done=%d",
+            "B|level=%d|bg=%d|sun=%d|wave=%d/%d|spawned=%d|survival=%d|paused=%d|done=%d"
+                .. "|rows=%d|night=%d|pool=%d|fog=%d|roof=%d|graves=%d|conveyor=%d"
+                .. "|zombies_on_screen=%d|gargantuars=%d|mowers=%d"
+                .. "|wave_cd=%d|huge_cd=%d|sun_cd=%d",
             board.level, board.background, board.sun, board.current_wave, board.num_waves,
             board.total_spawned_waves, board.survival_stage, board.paused and 1 or 0,
-            board.level_complete and 1 or 0)
+            board.level_complete and 1 or 0, board.row_count, board.is_night and 1 or 0,
+            board.has_pool and 1 or 0, board.has_fog and 1 or 0, board.has_roof and 1 or 0,
+            board.has_gravestones and 1 or 0, board.has_conveyor and 1 or 0,
+            board.zombies_on_screen, board.gargantuar_count, board.untriggered_mowers,
+            board.zombie_countdown, board.huge_wave_countdown, board.sun_countdown)
         for aSlot = 0, pvz.seed_packet_count() - 1 do
             local packet = pvz.seed_packet(aSlot)
             if packet == nil then
@@ -623,9 +630,13 @@ function build_llm_state()
         end
         for _, zombie in ipairs(pvz.zombies()) do
             lines[#lines + 1] = string.format(
-                "Z|type=%d|row=%d|x=%d|body=%d|helm=%d|shield=%d|phase=%d|age=%d",
+                "Z|type=%d|row=%d|x=%d|body=%d/%d|helm=%d/%d|shield=%d/%d|phase=%d|age=%d"
+                    .. "|eating=%d|head=%d|chilled=%d|buttered=%d|height=%d",
                 zombie.zombie_type, zombie.row, math.floor(zombie.x + 0.5), zombie.body_health,
-                zombie.helm_health, zombie.shield_health, zombie.phase, zombie.zombie_age)
+                zombie.body_max_health, zombie.helm_health, zombie.helm_health_max,
+                zombie.shield_health, zombie.shield_health_max, zombie.phase, zombie.zombie_age,
+                zombie.is_eating and 1 or 0, zombie.has_head and 1 or 0, zombie.chilled_counter,
+                zombie.buttered_counter, zombie.zombie_height)
         end
     end
     local chooser = pvz.chooser and pvz.chooser()

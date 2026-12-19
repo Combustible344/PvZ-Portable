@@ -8,6 +8,7 @@
 #include "Lawn/Coin.h"
 #include "Lawn/CursorObject.h"
 #include "Lawn/GridItem.h"
+#include "Lawn/LawnMower.h"
 #include "Lawn/Plant.h"
 #include "Lawn/Projectile.h"
 #include "Lawn/SeedPacket.h"
@@ -17,6 +18,8 @@
 #include "FileSystem.h"
 #include "PvzpLib/PvzpLog.h"
 #include "ProjectVersion.h"
+#include "widget/Dialog.h"
+#include "widget/DialogButton.h"
 
 #include "lua.hpp"
 #include "imgui.h"
@@ -209,6 +212,18 @@ namespace
 		lua_setfield(theLua, -2, theName);
 	}
 
+	void SetTableNumber(lua_State* theLua, const char* theName, double theValue)
+	{
+		lua_pushnumber(theLua, theValue);
+		lua_setfield(theLua, -2, theName);
+	}
+
+	void SetTableString(lua_State* theLua, const char* theName, const std::string& theValue)
+	{
+		lua_pushlstring(theLua, theValue.data(), theValue.size());
+		lua_setfield(theLua, -2, theName);
+	}
+
 	int PushResult(lua_State* theLua, const char* theError)
 	{
 		if (theError == nullptr)
@@ -302,6 +317,49 @@ namespace
 		SetTableInteger(theLua, "projectile_count", static_cast<lua_Integer>(CountLive(aBoard->mProjectiles)));
 		SetTableInteger(theLua, "coin_count", static_cast<lua_Integer>(CountLive(aBoard->mCoins)));
 		SetTableInteger(theLua, "grid_item_count", static_cast<lua_Integer>(CountLive(aBoard->mGridItems)));
+		SetTableInteger(theLua, "row_count", aBoard->StageHas6Rows() ? 6 : 5);
+		SetTableBool(theLua, "is_night", aBoard->StageIsNight());
+		SetTableBool(theLua, "has_pool", aBoard->StageHasPool());
+		SetTableBool(theLua, "has_fog", aBoard->StageHasFog());
+		SetTableBool(theLua, "has_roof", aBoard->StageHasRoof());
+		SetTableBool(theLua, "has_gravestones", aBoard->StageHasGraveStones());
+		SetTableBool(theLua, "has_conveyor", aBoard->HasConveyorBeltSeedBank());
+		SetTableBool(theLua, "has_progress_meter", aBoard->HasProgressMeter());
+		SetTableBool(theLua, "is_final_survival_stage", aBoard->IsFinalSurvivalStage());
+		SetTableBool(theLua, "final_boss_killed", aBoard->mFinalBossKilled);
+		SetTableBool(theLua, "award_spawned", aBoard->mLevelAwardSpawned);
+		SetTableInteger(theLua, "sun_countdown", aBoard->mSunCountDown);
+		SetTableInteger(theLua, "suns_fallen", aBoard->mNumSunsFallen);
+		SetTableInteger(theLua, "zombie_countdown", aBoard->mZombieCountDown);
+		SetTableInteger(theLua, "huge_wave_countdown", aBoard->mHugeWaveCountDown);
+		SetTableInteger(theLua, "zombie_health_to_next_wave", aBoard->mZombieHealthToNextWave);
+		SetTableInteger(theLua, "tutorial_state", static_cast<lua_Integer>(aBoard->mTutorialState));
+		SetTableInteger(theLua, "time_stop_counter", aBoard->mTimeStopCounter);
+		SetTableInteger(theLua, "ice_trap_counter", aBoard->mIceTrapCounter);
+		SetTableInteger(theLua, "zombies_on_screen", aBoard->CountZombiesOnScreen());
+		SetTableInteger(theLua, "gargantuar_count", aBoard->GetLiveGargantuarCount());
+		SetTableInteger(theLua, "untriggered_mowers", aBoard->CountUntriggerLawnMowers());
+		SetTableInteger(theLua, "survival_flags_completed", aBoard->GetSurvivalFlagsCompleted());
+		SetTableInteger(theLua, "coins_collected", static_cast<lua_Integer>(aBoard->mCoinsCollected));
+		SetTableInteger(theLua, "level_coins_collected", static_cast<lua_Integer>(aBoard->mLevelCoinsCollected));
+		SetTableInteger(theLua, "plants_eaten", static_cast<lua_Integer>(aBoard->mPlantsEaten));
+		SetTableInteger(theLua, "plants_shoveled", static_cast<lua_Integer>(aBoard->mPlantsShoveled));
+		SetTableInteger(theLua, "graves_cleared", static_cast<lua_Integer>(aBoard->mGravesCleared));
+		if (aBoard->mChallenge != nullptr)
+		{
+			Challenge* aChallenge = aBoard->mChallenge.get();
+			lua_createtable(theLua, 0, 10);
+			SetTableInteger(theLua, "state", static_cast<lua_Integer>(aChallenge->mChallengeState));
+			SetTableInteger(theLua, "state_counter", aChallenge->mChallengeStateCounter);
+			SetTableInteger(theLua, "survival_stage", aChallenge->mSurvivalStage);
+			SetTableInteger(theLua, "conveyor_belt_counter", aChallenge->mConveyorBeltCounter);
+			SetTableInteger(theLua, "score", aChallenge->mChallengeScore);
+			SetTableInteger(theLua, "grid_x", aChallenge->mChallengeGridX);
+			SetTableInteger(theLua, "grid_y", aChallenge->mChallengeGridY);
+			SetTableInteger(theLua, "scary_potter_pots", aChallenge->mScaryPotterPots);
+			SetTableInteger(theLua, "rain_counter", aChallenge->mRainCounter);
+			lua_setfield(theLua, -2, "challenge");
+		}
 		return 1;
 	}
 
@@ -315,13 +373,21 @@ namespace
 			return 1;
 		}
 		lua_createtable(theLua, 0, 12);
+		SetTableString(theLua, "name", aPlayer->mName);
+		SetTableInteger(theLua, "id", static_cast<lua_Integer>(aPlayer->mId));
 		SetTableInteger(theLua, "coins", aPlayer->mCoins);
 		SetTableInteger(theLua, "level", aPlayer->mLevel);
 		SetTableInteger(theLua, "finished_adventure", static_cast<lua_Integer>(aPlayer->mFinishedAdventure));
+		SetTableInteger(theLua, "play_time_active", static_cast<lua_Integer>(aPlayer->mPlayTimeActivePlayer));
+		SetTableInteger(theLua, "play_time_inactive", static_cast<lua_Integer>(aPlayer->mPlayTimeInactivePlayer));
 		SetTableInteger(theLua, "num_potted_plants", aPlayer->mNumPottedPlants > 0 ? aPlayer->mNumPottedPlants : 0);
 		SetTableBool(theLua, "has_unlocked_minigames", aPlayer->mHasUnlockedMinigames != 0);
 		SetTableBool(theLua, "has_unlocked_puzzle_mode", aPlayer->mHasUnlockedPuzzleMode != 0);
 		SetTableBool(theLua, "has_unlocked_survival_mode", aPlayer->mHasUnlockedSurvivalMode != 0);
+		SetTableBool(theLua, "has_new_minigame", aPlayer->mHasNewMiniGame != 0);
+		SetTableBool(theLua, "has_new_scary_potter", aPlayer->mHasNewScaryPotter != 0);
+		SetTableBool(theLua, "has_new_izombie", aPlayer->mHasNewIZombie != 0);
+		SetTableBool(theLua, "has_new_survival", aPlayer->mHasNewSurvival != 0);
 		return 1;
 	}
 
@@ -419,6 +485,23 @@ namespace
 			SetTableInteger(theLua, "max_health", aPlant->mPlantMaxHealth);
 			SetTableInteger(theLua, "state", static_cast<lua_Integer>(aPlant->mState));
 			SetTableInteger(theLua, "state_countdown", aPlant->mStateCountdown);
+			SetTableInteger(theLua, "subclass", aPlant->mSubclass);
+			SetTableInteger(theLua, "target_x", aPlant->mTargetX);
+			SetTableInteger(theLua, "target_y", aPlant->mTargetY);
+			SetTableInteger(theLua, "start_row", aPlant->mStartRow);
+			SetTableInteger(theLua, "launch_counter", aPlant->mLaunchCounter);
+			SetTableInteger(theLua, "launch_rate", aPlant->mLaunchRate);
+			SetTableInteger(theLua, "shooting_counter", aPlant->mShootingCounter);
+			SetTableInteger(theLua, "disappear_countdown", aPlant->mDisappearCountdown);
+			SetTableInteger(theLua, "do_special_countdown", aPlant->mDoSpecialCountdown);
+			SetTableInteger(theLua, "blink_countdown", aPlant->mBlinkCountdown);
+			SetTableInteger(theLua, "recently_eaten_countdown", aPlant->mRecentlyEatenCountdown);
+			SetTableInteger(theLua, "wake_up_counter", aPlant->mWakeUpCounter);
+			SetTableInteger(theLua, "target_zombie_id", static_cast<lua_Integer>(aPlant->mTargetZombieID));
+			SetTableInteger(theLua, "on_bungee_state", static_cast<lua_Integer>(aPlant->mOnBungeeState));
+			SetTableBool(theLua, "asleep", aPlant->mIsAsleep);
+			SetTableBool(theLua, "on_board", aPlant->mIsOnBoard);
+			SetTableBool(theLua, "squished", aPlant->mSquished);
 			lua_rawseti(theLua, 1, lua_rawlen(theLua, 1));
 		}
 		return 1;
@@ -469,9 +552,228 @@ namespace
 			SetTableInteger(theLua, "shield_health", aZombie->mShieldHealth);
 			SetTableInteger(theLua, "phase", static_cast<lua_Integer>(aZombie->mZombiePhase));
 			SetTableInteger(theLua, "zombie_age", aZombie->mZombieAge);
+			SetTableInteger(theLua, "body_max_health", aZombie->mBodyMaxHealth);
+			SetTableInteger(theLua, "helm_health_max", aZombie->mHelmMaxHealth);
+			SetTableInteger(theLua, "shield_health_max", aZombie->mShieldMaxHealth);
+			SetTableInteger(theLua, "helm_type", static_cast<lua_Integer>(aZombie->mHelmType));
+			SetTableInteger(theLua, "shield_type", static_cast<lua_Integer>(aZombie->mShieldType));
+			SetTableInteger(theLua, "flying_health", aZombie->mFlyingHealth);
+			SetTableInteger(theLua, "flying_max_health", aZombie->mFlyingMaxHealth);
+			SetTableInteger(theLua, "from_wave", aZombie->mFromWave);
+			SetTableInteger(theLua, "phase_counter", aZombie->mPhaseCounter);
+			SetTableInteger(theLua, "zombie_height", static_cast<lua_Integer>(aZombie->mZombieHeight));
+			SetTableInteger(theLua, "chilled_counter", aZombie->mChilledCounter);
+			SetTableInteger(theLua, "buttered_counter", aZombie->mButteredCounter);
+			SetTableInteger(theLua, "ice_trap_counter", aZombie->mIceTrapCounter);
+			SetTableInteger(theLua, "target_plant_id", static_cast<lua_Integer>(aZombie->mTargetPlantID));
+			SetTableInteger(theLua, "target_row", aZombie->mTargetRow);
+			SetTableInteger(theLua, "target_col", aZombie->mTargetCol);
+			SetTableInteger(theLua, "use_ladder_col", aZombie->mUseLadderCol);
+			SetTableBool(theLua, "is_eating", aZombie->mIsEating);
+			SetTableBool(theLua, "has_head", aZombie->mHasHead);
+			SetTableBool(theLua, "has_arm", aZombie->mHasArm);
+			SetTableBool(theLua, "has_object", aZombie->mHasObject);
+			SetTableBool(theLua, "in_pool", aZombie->mInPool);
+			SetTableBool(theLua, "on_high_ground", aZombie->mOnHighGround);
+			SetTableBool(theLua, "mind_controlled", aZombie->mMindControlled);
+			SetTableNumber(theLua, "vel_x", aZombie->mVelX);
+			SetTableNumber(theLua, "altitude", aZombie->mAltitude);
+			SetTableNumber(theLua, "scale", aZombie->mScaleZombie);
 			lua_rawseti(theLua, 1, lua_rawlen(theLua, 1));
 		}
 		return 1;
+	}
+
+	int LuaGetGridItems(lua_State* theLua)
+	{
+		lua_createtable(theLua, 0, 0);
+		Board* aBoard = GetBoard();
+		if (aBoard == nullptr)
+			return 1;
+		for (GridItem* aItem : aBoard->mGridItems)
+		{
+			if (aItem->mDead)
+				continue;
+			lua_createtable(theLua, 0, 16);
+			SetTableInteger(theLua, "id", static_cast<lua_Integer>(aBoard->mGridItems.DataArrayGetID(aItem)));
+			SetTableInteger(theLua, "type", static_cast<lua_Integer>(aItem->mGridItemType));
+			SetTableInteger(theLua, "state", static_cast<lua_Integer>(aItem->mGridItemState));
+			SetTableInteger(theLua, "col", aItem->mGridX);
+			SetTableInteger(theLua, "row", aItem->mGridY);
+			SetTableInteger(theLua, "counter", aItem->mGridItemCounter);
+			SetTableInteger(theLua, "sun_count", aItem->mSunCount);
+			SetTableInteger(theLua, "seed_type", static_cast<lua_Integer>(aItem->mSeedType));
+			SetTableInteger(theLua, "zombie_type", static_cast<lua_Integer>(aItem->mZombieType));
+			SetTableInteger(theLua, "scary_pot_type", static_cast<lua_Integer>(aItem->mScaryPotType));
+			SetTableInteger(theLua, "transparent_counter", aItem->mTransparentCounter);
+			SetTableBool(theLua, "highlighted", aItem->mHighlighted);
+			SetTableNumber(theLua, "x", aItem->mPosX);
+			SetTableNumber(theLua, "y", aItem->mPosY);
+			lua_rawseti(theLua, 1, lua_rawlen(theLua, 1));
+		}
+		return 1;
+	}
+
+	int LuaGetLawnMowers(lua_State* theLua)
+	{
+		lua_createtable(theLua, 0, 0);
+		Board* aBoard = GetBoard();
+		if (aBoard == nullptr)
+			return 1;
+		for (LawnMower* aMower : aBoard->mLawnMowers)
+		{
+			if (aMower->mDead)
+				continue;
+			lua_createtable(theLua, 0, 12);
+			SetTableInteger(theLua, "id", static_cast<lua_Integer>(aBoard->mLawnMowers.DataArrayGetID(aMower)));
+			SetTableInteger(theLua, "row", aMower->mRow);
+			SetTableInteger(theLua, "state", static_cast<lua_Integer>(aMower->mMowerState));
+			SetTableInteger(theLua, "type", static_cast<lua_Integer>(aMower->mMowerType));
+			SetTableInteger(theLua, "height", static_cast<lua_Integer>(aMower->mMowerHeight));
+			SetTableInteger(theLua, "chomp_counter", aMower->mChompCounter);
+			SetTableInteger(theLua, "rolling_in_counter", aMower->mRollingInCounter);
+			SetTableBool(theLua, "visible", aMower->mVisible);
+			SetTableNumber(theLua, "x", aMower->mPosX);
+			SetTableNumber(theLua, "y", aMower->mPosY);
+			SetTableNumber(theLua, "altitude", aMower->mAltitude);
+			lua_rawseti(theLua, 1, lua_rawlen(theLua, 1));
+		}
+		return 1;
+	}
+
+	int LuaGetProjectiles(lua_State* theLua)
+	{
+		lua_createtable(theLua, 0, 0);
+		Board* aBoard = GetBoard();
+		if (aBoard == nullptr)
+			return 1;
+		for (Projectile* aProjectile : aBoard->mProjectiles)
+		{
+			if (aProjectile->mDead)
+				continue;
+			lua_createtable(theLua, 0, 16);
+			SetTableInteger(theLua, "id", static_cast<lua_Integer>(aBoard->mProjectiles.DataArrayGetID(aProjectile)));
+			SetTableInteger(theLua, "type", static_cast<lua_Integer>(aProjectile->mProjectileType));
+			SetTableInteger(theLua, "row", aProjectile->mRow);
+			SetTableInteger(theLua, "motion_type", static_cast<lua_Integer>(aProjectile->mMotionType));
+			SetTableInteger(theLua, "age", aProjectile->mProjectileAge);
+			SetTableInteger(theLua, "damage", aProjectile->GetProjectileDef().mDamage);
+			SetTableInteger(theLua, "target_zombie_id", static_cast<lua_Integer>(aProjectile->mTargetZombieID));
+			SetTableInteger(theLua, "cob_target_row", aProjectile->mCobTargetRow);
+			SetTableNumber(theLua, "x", aProjectile->mPosX);
+			SetTableNumber(theLua, "y", aProjectile->mPosY);
+			SetTableNumber(theLua, "z", aProjectile->mPosZ);
+			SetTableNumber(theLua, "vel_x", aProjectile->mVelX);
+			SetTableNumber(theLua, "vel_y", aProjectile->mVelY);
+			SetTableNumber(theLua, "vel_z", aProjectile->mVelZ);
+			SetTableBool(theLua, "on_high_ground", aProjectile->mOnHighGround);
+			lua_rawseti(theLua, 1, lua_rawlen(theLua, 1));
+		}
+		return 1;
+	}
+
+	int LuaGetCoins(lua_State* theLua)
+	{
+		lua_createtable(theLua, 0, 0);
+		Board* aBoard = GetBoard();
+		if (aBoard == nullptr)
+			return 1;
+		for (Coin* aCoin : aBoard->mCoins)
+		{
+			if (aCoin->mDead)
+				continue;
+			lua_createtable(theLua, 0, 16);
+			SetTableInteger(theLua, "id", static_cast<lua_Integer>(aBoard->mCoins.DataArrayGetID(aCoin)));
+			SetTableInteger(theLua, "type", static_cast<lua_Integer>(aCoin->mType));
+			SetTableInteger(theLua, "motion", static_cast<lua_Integer>(aCoin->mCoinMotion));
+			SetTableInteger(theLua, "age", aCoin->mCoinAge);
+			SetTableInteger(theLua, "value", aCoin->GetSunValue());
+			SetTableInteger(theLua, "usable_seed_type", static_cast<lua_Integer>(aCoin->mUsableSeedType));
+			SetTableBool(theLua, "being_collected", aCoin->mIsBeingCollected);
+			SetTableBool(theLua, "needs_bouncy_arrow", aCoin->mNeedsBouncyArrow);
+			SetTableBool(theLua, "has_bouncy_arrow", aCoin->mHasBouncyArrow);
+			SetTableBool(theLua, "hit_ground", aCoin->mHitGround);
+			SetTableNumber(theLua, "x", aCoin->mPosX);
+			SetTableNumber(theLua, "y", aCoin->mPosY);
+			SetTableNumber(theLua, "vel_x", aCoin->mVelX);
+			SetTableNumber(theLua, "vel_y", aCoin->mVelY);
+			lua_rawseti(theLua, 1, lua_rawlen(theLua, 1));
+		}
+		return 1;
+	}
+
+	int LuaGetDialogs(lua_State* theLua)
+	{
+		lua_createtable(theLua, 0, 0);
+		LawnApp* aApp = GetApp();
+		if (aApp == nullptr)
+			return 1;
+		lua_Integer anIndex = 0;
+		for (Dialog* aDialog : aApp->mDialogList)
+		{
+			if (aDialog == nullptr)
+				continue;
+			lua_createtable(theLua, 0, 12);
+			SetTableInteger(theLua, "index", ++anIndex - 1);
+			SetTableInteger(theLua, "id", aDialog->mId);
+			SetTableInteger(theLua, "button_mode", aDialog->mButtonMode);
+			SetTableInteger(theLua, "result", aDialog->mResult);
+			SetTableBool(theLua, "is_modal", aDialog->mIsModal);
+			SetTableString(theLua, "header", aDialog->mDialogHeader);
+			SetTableString(theLua, "lines", aDialog->mDialogLines);
+			SetTableString(theLua, "footer", aDialog->mDialogFooter);
+			lua_createtable(theLua, 0, 2);
+			DialogButton* aButtons[2] = { aDialog->mYesButton.get(), aDialog->mNoButton.get() };
+			for (DialogButton* aButton : aButtons)
+			{
+				if (aButton == nullptr || !aButton->mVisible)
+					continue;
+				lua_createtable(theLua, 0, 4);
+				SetTableInteger(theLua, "id", aButton->mId);
+				SetTableString(theLua, "label", aButton->mLabel);
+				lua_rawseti(theLua, -2, lua_rawlen(theLua, -2) + 1);
+			}
+			lua_setfield(theLua, -2, "buttons");
+			lua_rawseti(theLua, -2, anIndex);
+		}
+		return 1;
+	}
+
+	int LuaPressDialogButton(lua_State* theLua)
+	{
+		const lua_Integer anIndex = luaL_checkinteger(theLua, 1);
+		LawnApp* aApp = GetApp();
+		if (aApp == nullptr)
+			return PushResult(theLua, "not ready");
+		if (anIndex < 0 || anIndex >= static_cast<lua_Integer>(aApp->mDialogList.size()))
+			return PushResult(theLua, "invalid dialog index");
+		auto aDialogIt = aApp->mDialogList.begin();
+		std::advance(aDialogIt, static_cast<std::ptrdiff_t>(anIndex));
+		Dialog* aDialog = *aDialogIt;
+		if (aDialog == nullptr)
+			return PushResult(theLua, "invalid dialog");
+		int aButtonId = 0;
+		if (lua_isnoneornil(theLua, 2))
+		{
+			if (aDialog->mYesButton != nullptr && aDialog->mYesButton->mVisible)
+				aButtonId = aDialog->mYesButton->mId;
+			else if (aDialog->mNoButton != nullptr && aDialog->mNoButton->mVisible)
+				aButtonId = aDialog->mNoButton->mId;
+			else
+				return PushResult(theLua, "no visible dialog button");
+		}
+		else
+		{
+			aButtonId = static_cast<int>(luaL_checkinteger(theLua, 2));
+			const bool aYes = aDialog->mYesButton != nullptr && aDialog->mYesButton->mVisible
+				&& aDialog->mYesButton->mId == aButtonId;
+			const bool aNo = aDialog->mNoButton != nullptr && aDialog->mNoButton->mVisible
+				&& aDialog->mNoButton->mId == aButtonId;
+			if (!aYes && !aNo)
+				return PushResult(theLua, "invalid dialog button");
+		}
+		aDialog->ButtonDepress(aButtonId);
+		return PushResult(theLua, nullptr);
 	}
 
 	int LuaCanPlant(lua_State* theLua)
@@ -767,7 +1069,7 @@ namespace
 		lua_pop(theLua, 1);
 
 		lua_newtable(theLua);
-		lua_pushinteger(theLua, 1);
+		lua_pushinteger(theLua, 2);
 		lua_setfield(theLua, -2, "api_version");
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");
@@ -785,6 +1087,12 @@ namespace
 			{ "plants", &LuaGetPlants },
 			{ "terrain", &LuaGetTerrain },
 			{ "zombies", &LuaGetZombies },
+			{ "grid_items", &LuaGetGridItems },
+			{ "lawn_mowers", &LuaGetLawnMowers },
+			{ "projectiles", &LuaGetProjectiles },
+			{ "coins", &LuaGetCoins },
+			{ "dialogs", &LuaGetDialogs },
+			{ "press_dialog_button", &LuaPressDialogButton },
 			{ "use_seed", &LuaUseSeed },
 			{ "can_plant", &LuaCanPlant },
 			{ "collect_drops", &LuaCollectDrops },
