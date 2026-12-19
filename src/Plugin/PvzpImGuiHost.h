@@ -11,7 +11,7 @@ namespace PvzpImGuiHost
 	void Shutdown();
 	bool IsInitialized();
 
-	// One ImGui frame per game frame. Lua's on_imgui callback runs between them.
+	// One ImGui frame per game frame; the script manager window is built between them.
 	void NewFrame();
 	void Render();
 
