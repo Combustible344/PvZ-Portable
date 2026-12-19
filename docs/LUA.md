@@ -199,7 +199,8 @@ OpenAI-compatible Chat Completions API. When `Autoplay enabled` is checked:
   is guarded against duplicate calls.
 
 The tab contains Base URL, Model, API key, the enable checkbox, status text,
-and the copyable concise log (`PHASE`, `REQ`, `OK`, `FAIL`, `SKIP`). The LLM
+and the copyable concise log (`PHASE`, `REQ`, `OK`, `FAIL`, `SKIP`).
+The log area has a `Show raw content` checkbox that switches the copyable box to the latest raw LLM request/response bodies, and a `Clear logs` button that clears both concise and raw logs.  The LLM
 config is stored next to the script in `llm_config.txt`; it is read with
 whitespace trimmed so CRLF copied between Windows and Android is harmless.
 
