@@ -82,10 +82,6 @@ local WALL_COL = 7
 local state = {
     warned = {},
     enabled = true,
-    show_ui = true,
-    show_manager = true,
-    selected_plugin = 1,
-    show_demo = false,
 }
 
 local function log(fmt, ...)
@@ -470,93 +466,25 @@ function on_tick()
     if try_pumpkins(ctx) then return end
 end
 
-local function draw_lua_manager()
-    if not state.show_manager then
-        return
-    end
-
-    imgui.SetNextWindowPos(20, 20, ImGuiCond_FirstUseEver)
-    imgui.SetNextWindowSize(310, 230, ImGuiCond_FirstUseEver)
-    local open, keep_open = imgui.Begin("Lua VM Manager", state.show_manager)
-    state.show_manager = keep_open
-    if open then
-        imgui.Text("Lua 5.4 VM: running")
-        imgui.Text(pvz.scripts_dir)
-        imgui.Separator()
-
-        local scripts = pvz.list_scripts()
-        imgui.Text(string.format("Lua scripts: %d", #scripts))
-        if #scripts == 0 then
-            imgui.Text("No .lua files found.")
-        else
-            for i, script in ipairs(scripts) do
-                local label = script.name .. (script.active and "  [active]" or "")
-                if imgui.Selectable(label, state.selected_plugin == i) then
-                    state.selected_plugin = i
-                end
-            end
-
-            local script = scripts[state.selected_plugin]
-            if script ~= nil then
-                imgui.Separator()
-                imgui.Text(string.format("%s  %d bytes", script.name, script.size))
-                imgui.Text(string.format("on_tick: %s   on_imgui: %s",
-                    script.has_tick and "yes" or "no",
-                    script.has_imgui and "yes" or "no"))
-                if script.active and imgui.Button("Reload script") then
-                    pvz.reload()
-                end
-            end
-        end
-    end
-    imgui.End()
-end
-
 function on_imgui()
-    draw_lua_manager()
-
-    if not state.show_ui then
-        return
-    end
-
-    imgui.SetNextWindowPos(520, 20, ImGuiCond_FirstUseEver)
-    imgui.SetNextWindowSize(250, 170, ImGuiCond_FirstUseEver)
-    local open, keep_open = imgui.Begin("PvZ Autoplay", state.show_ui)
-    state.show_ui = keep_open
-    if open then
-        local board = state.board_info
-        if board == nil then
-            imgui.Text("Waiting for a playing board...")
+    local board = state.board_info
+    if board == nil then
+        imgui.Text("Waiting for a playing board...")
+    else
+        imgui.Text(string.format("Level %d   Wave %d/%d", board.level, board.wave, board.waves))
+        imgui.Text(string.format("Sun %d   Plants %d   Zombies %d", board.sun, board.plants, board.zombies))
+        if board.paused then
+            imgui.Text("Game paused")
+        elseif board.level_complete then
+            imgui.Text("Level complete")
         else
-            imgui.Text(string.format("Level %d   Wave %d/%d", board.level, board.wave, board.waves))
-            imgui.Text(string.format("Sun %d   Plants %d   Zombies %d", board.sun, board.plants, board.zombies))
-            if board.paused then
-                imgui.Text("Game paused")
-            elseif board.level_complete then
-                imgui.Text("Level complete")
-            end
-        end
-
-        imgui.Separator()
-        local changed, enabled = imgui.Checkbox("Autoplay enabled", state.enabled)
-        if changed then
-            state.enabled = enabled
-        end
-
-        local demo_changed, show_demo = imgui.Checkbox("ImGui demo window", state.show_demo)
-        if demo_changed then
-            state.show_demo = show_demo
-        end
-
-        local manager_changed, show_manager = imgui.Checkbox("Lua VM manager", state.show_manager)
-        if manager_changed then
-            state.show_manager = show_manager
+            imgui.Text("Playing")
         end
     end
-    imgui.End()
 
-    if state.show_demo then
-        -- ShowDemoWindow takes a pointer in C++; the binding returns the updated bool.
-        state.show_demo = imgui.ShowDemoWindow(state.show_demo)
+    imgui.Separator()
+    local changed, enabled = imgui.Checkbox("Autoplay enabled", state.enabled)
+    if changed then
+        state.enabled = enabled
     end
 end

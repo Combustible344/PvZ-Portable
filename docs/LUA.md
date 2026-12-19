@@ -27,11 +27,11 @@ On Android after the directory exists:
 adb push scripts/autoplay.lua /sdcard/Android/data/io.github.wszqkzqk.pvzportable/files/scripts/autoplay.lua
 ```
 
-The main-menu Options dialog has a native **Lua VM (ImGui manager)**
+The main-menu Options dialog has a native **Lua VM (ImGui)**
 checkbox. Unchecking it runs `on_unload`, closes the Lua state, stops
-ticking/reload checks and clears all Lua-created ImGui windows. Checking it
-again recreates the VM and reloads `autoplay.lua`. The switch is on by default
-and lasts for the current run.
+ticking/reload checks and closes the Lua VM Manager window. Checking it again
+recreates the VM and reloads `autoplay.lua`. The switch is on by default and
+lasts for the current run.
 
 ## `pvz` table
 
@@ -81,20 +81,17 @@ operations use the same names with the draw list as their first argument, and
 functions are available. The binding was generated for the ImGui docking
 branch; the host itself does not enable docking or multi-viewport mode.
 
-An optional `on_imgui()` callback runs once per game frame, in every game
-scene, even when `on_tick` is not due yet. Use it only to submit UI:
+The host owns a single **Lua VM Manager** window. Its top row has
+`Unload all scripts` and `Reload all scripts` buttons. Below that is a tab
+bar: the host's own `main` tab is the management page, and the loaded script
+gets its own tab (currently `autoplay`). A script's optional `on_imgui()`
+callback runs while its tab is visible and draws only the contents of that
+tab; it must not call `imgui.Begin` or `imgui.End`.
 
 ```lua
 function on_imgui()
-    if not state.show_ui then return end
-    imgui.SetNextWindowPos(520, 20, ImGuiCond_FirstUseEver)
-    local open, keep_open = imgui.Begin("My panel", state.show_ui)
-    state.show_ui = keep_open
-    if open then
-        local changed, enabled = imgui.Checkbox("Enabled", state.enabled)
-        if changed then state.enabled = enabled end
-    end
-    imgui.End() -- Call End even when Begin returned false.
+    local changed, enabled = imgui.Checkbox("Enabled", state.enabled)
+    if changed then state.enabled = enabled end
 end
 ```
 
@@ -125,8 +122,8 @@ MIT) and `third_party/imgui_lua_bindings` (the generated gomgen bindings).
 - uses Cherry Bomb, Jalapeno, Squash, Ice-shroom or Doom-shroom when danger is
   close;
 - adds Pumpkins to established defenses.
-- shows a small ImGui panel (`on_imgui`) with board status, an autoplay
-  enable/disable checkbox and an option to open ImGui's built-in demo window.
+- supplies its own controls in the `autoplay` tab (`on_imgui`): board status
+  and an autoplay enable/disable checkbox.
 
 It requires a manually chosen seed deck and starts acting only when
 `SCENE_PLAYING` is active with no dialog. It deliberately does not drive the

@@ -17,6 +17,7 @@
 #include "ProjectVersion.h"
 
 #include "lua.hpp"
+#include "imgui.h"
 
 #include <algorithm>
 #include <chrono>
@@ -50,6 +51,7 @@ namespace
 	bool gReloadCheckScheduled = true;
 	bool gShuttingDown = false;
 	bool gVmEnabled = true;
+	bool gScriptsUnloaded = false;
 	uint64_t gNextTickMs = 0;
 	uint64_t gNextReloadCheckMs = 0;
 	uint64_t gLastTickMs = 0;
@@ -709,7 +711,7 @@ namespace
 
 	void TickInternal()
 	{
-		if (gShuttingDown || !gVmEnabled)
+		if (gShuttingDown || !gVmEnabled || gScriptsUnloaded)
 			return;
 
 		const uint64_t aNow = NowMs();
@@ -732,6 +734,67 @@ namespace
 			gScriptError = true;
 		if (gReloadRequested)
 			gReloadCheckScheduled = true;
+	}
+
+	void DrawManagerWindow()
+	{
+		ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowSize(ImVec2(400, 320), ImGuiCond_FirstUseEver);
+		if (!ImGui::Begin("Lua VM Manager"))
+		{
+			ImGui::End();
+			return;
+		}
+
+		if (ImGui::Button("Unload all scripts"))
+		{
+			PvzpLuaScriptHost::UnloadAllScripts();
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Reload all scripts"))
+		{
+			PvzpLuaScriptHost::ReloadAllScripts();
+		}
+		ImGui::Separator();
+
+		if (ImGui::BeginTabBar("LuaScriptTabs"))
+		{
+			if (ImGui::BeginTabItem("main"))
+			{
+				ImGui::TextUnformatted("Lua 5.4 script host");
+				if (gScriptsUnloaded)
+					ImGui::TextUnformatted("All scripts are unloaded.");
+				else if (gLua == nullptr && gScriptError)
+					ImGui::TextUnformatted("Script failed to load. Use Reload all scripts.");
+				else if (gLua == nullptr)
+					ImGui::TextUnformatted("No script loaded.");
+				else
+					ImGui::TextUnformatted("Script loaded.");
+
+				if (!gScriptPath.empty())
+				{
+					ImGui::Separator();
+					const std::string aDirectory = Sexy::PathToU8(gScriptPath.parent_path());
+					ImGui::TextWrapped("Scripts directory: %s", aDirectory.c_str());
+					ImGui::TextUnformatted("Use the buttons above to unload or reload every script.");
+				}
+				ImGui::EndTabItem();
+			}
+
+			if (gLua != nullptr && !gScriptError)
+			{
+				const std::string aTabName = Sexy::PathToU8(gScriptPath.stem());
+				if (ImGui::BeginTabItem(aTabName.c_str()))
+				{
+					if (!CallLuaFunction(gLua, "on_imgui", false))
+						gScriptError = true;
+					ImGui::EndTabItem();
+				}
+			}
+			ImGui::EndTabBar();
+		}
+
+		ImGui::End();
 	}
 }
 
@@ -775,11 +838,7 @@ namespace PvzpLuaScriptHost
 		if (!PvzpImGuiHost::IsInitialized())
 			return;
 		PvzpImGuiHost::NewFrame();
-		if (gLua != nullptr && !gScriptError)
-		{
-			if (!CallLuaFunction(gLua, "on_imgui", false))
-				gScriptError = true;
-		}
+		DrawManagerWindow();
 		PvzpImGuiHost::Render();
 	}
 
@@ -812,6 +871,7 @@ namespace PvzpLuaScriptHost
 		gScriptError = false;
 		gNextTickMs = 0;
 		gLastTickMs = 0;
+		gScriptsUnloaded = false;
 
 		if (!theEnabled)
 		{
@@ -825,6 +885,39 @@ namespace PvzpLuaScriptHost
 		}
 
 		PvzpLogLn("[lua] VM enabled");
+		CheckReload(true);
+	}
+
+	void UnloadAllScripts()
+	{
+		if (!gVmEnabled || gScriptsUnloaded)
+			return;
+
+		if (gLua != nullptr)
+		{
+			UnloadLuaState(gLua);
+			gLua = nullptr;
+		}
+		gScriptsUnloaded = true;
+		gScriptError = false;
+		gReloadRequested = false;
+		gNextTickMs = 0;
+		gLastTickMs = 0;
+		PvzpLogLn("[lua] all scripts unloaded");
+	}
+
+	void ReloadAllScripts()
+	{
+		if (!gVmEnabled)
+			return;
+
+		gScriptsUnloaded = false;
+		gScriptStampValid = false;
+		gScriptError = false;
+		gReloadRequested = false;
+		gNextTickMs = 0;
+		gLastTickMs = 0;
+		PvzpLogLn("[lua] reloading all scripts");
 		CheckReload(true);
 	}
 }
