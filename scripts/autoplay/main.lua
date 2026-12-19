@@ -466,25 +466,35 @@ function on_tick()
     if try_pumpkins(ctx) then return end
 end
 
-function on_imgui()
+function ui_layout()
+    local items = {}
     local board = state.board_info
     if board == nil then
-        imgui.Text("Waiting for a playing board...")
+        items[#items + 1] = { type = "text", text = "Waiting for a playing board..." }
     else
-        imgui.Text(string.format("Level %d   Wave %d/%d", board.level, board.wave, board.waves))
-        imgui.Text(string.format("Sun %d   Plants %d   Zombies %d", board.sun, board.plants, board.zombies))
+        items[#items + 1] = { type = "text", text = string.format("Level %d   Wave %d/%d", board.level, board.wave, board.waves) }
+        items[#items + 1] = { type = "text", text = string.format("Sun %d   Plants %d   Zombies %d", board.sun, board.plants, board.zombies) }
         if board.paused then
-            imgui.Text("Game paused")
+            items[#items + 1] = { type = "text", text = "Game paused" }
         elseif board.level_complete then
-            imgui.Text("Level complete")
+            items[#items + 1] = { type = "text", text = "Level complete" }
         else
-            imgui.Text("Playing")
+            items[#items + 1] = { type = "text", text = "Playing" }
         end
     end
 
-    imgui.Separator()
-    local changed, enabled = imgui.Checkbox("Autoplay enabled", state.enabled)
-    if changed then
-        state.enabled = enabled
+    items[#items + 1] = { type = "separator" }
+    items[#items + 1] = {
+        type = "checkbox",
+        id = "enabled",
+        label = "Autoplay enabled",
+        value = state.enabled,
+    }
+    return items
+end
+
+function on_ui_event(id, value)
+    if id == "enabled" then
+        state.enabled = value == true
     end
 end
