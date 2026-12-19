@@ -472,6 +472,9 @@ local function current_phase()
     if app == nil then
         return "other"
     end
+    if app.phase ~= nil then
+        return app.phase
+    end
     if app.choosing_seeds then
         return "chooser"
     end
@@ -584,12 +587,7 @@ local GRID_TYPE = { "void", "grass", "dirt", "pool", "high" }
 function build_llm_state()
     local app = pvz.app()
     local board = pvz.board()
-    local phase = "other"
-    if app ~= nil and app.choosing_seeds then
-        phase = "chooser"
-    elseif app ~= nil and app.game_scene == SCENE_PLAYING and board ~= nil then
-        phase = board.level_complete and "ended" or "playing"
-    end
+    local phase = current_phase()
 
     local lines = {}
     lines[#lines + 1] = string.format("H|phase=%s|scene=%s|mode=%s|enabled=%s",
