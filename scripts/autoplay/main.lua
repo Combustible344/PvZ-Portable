@@ -81,7 +81,7 @@ local WALL_COL = 7
 
 local state = {
     warned = {},
-    enabled = true,
+    enabled = false,
     llm_url = "https://api.openai.com/v1",
     llm_model = "",
     llm_api_key = "",

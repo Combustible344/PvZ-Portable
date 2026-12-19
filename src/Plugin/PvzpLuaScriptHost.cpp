@@ -78,6 +78,33 @@ namespace
 		return static_cast<uint64_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
 	}
 
+	void LoadVmEnabledPreference()
+	{
+		const std::filesystem::path aPath = Sexy::PathFromU8(Sexy::GetAppDataPath("lua_vm.cfg"));
+		std::ifstream aFile(aPath);
+		if (!aFile)
+			return;
+		std::string aLine;
+		if (!std::getline(aFile, aLine))
+			return;
+		if (aLine == "enabled=0" || aLine == "0" || aLine == "false")
+			gVmEnabled = false;
+		else if (aLine == "enabled=1" || aLine == "1" || aLine == "true")
+			gVmEnabled = true;
+	}
+
+	void SaveVmEnabledPreference()
+	{
+		const std::filesystem::path aPath = Sexy::PathFromU8(Sexy::GetAppDataPath("lua_vm.cfg"));
+		std::ofstream aFile(aPath, std::ios::binary | std::ios::trunc);
+		if (!aFile)
+		{
+			PvzpLogLn("[lua] failed to save Lua VM preference");
+			return;
+		}
+		aFile << (gVmEnabled ? "enabled=1\n" : "enabled=0\n");
+	}
+
 	LawnApp* GetApp()
 	{
 		return gLawnApp;
@@ -1234,6 +1261,7 @@ namespace PvzpLuaScriptHost
 		std::error_code anError;
 		std::filesystem::create_directories(gScriptDirectory, anError);
 		PvzpLogLn("[lua] scripts directory: {}", Sexy::PathToU8(gScriptDirectory));
+		LoadVmEnabledPreference();
 		PvzpImGuiHost::Initialize();
 		if (!PvzpImGuiHost::IsInitialized())
 			PvzpLogLn("[lua] ImGui initialization failed; the manager cannot draw");
@@ -1279,6 +1307,7 @@ namespace PvzpLuaScriptHost
 			return;
 
 		gVmEnabled = theEnabled;
+		SaveVmEnabledPreference();
 		gReloadCheckScheduled = true;
 		gNextReloadCheckMs = 0;
 
