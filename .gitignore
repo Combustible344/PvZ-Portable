@@ -456,3 +456,6 @@ build-*/
 
 # Game recordings
 *.dmo
+
+# Third-party build sources
+/third_party/
