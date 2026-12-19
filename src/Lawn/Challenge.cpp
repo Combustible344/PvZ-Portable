@@ -86,6 +86,7 @@ Challenge::Challenge()
 	mBeghouledMatchesThisMove = 0;
 	mRainCounter = 0;
 	mTreeOfWisdomTalkIndex = 0;
+	mTreeOfWisdomHoldSpeech = false;
 	for (int i = 0; i < 6; i++)
 		mReanimClouds[i] = REANIMATIONID_NULL;
 	memset(mBeghouledEated, 0, sizeof(mBeghouledEated));
@@ -5206,7 +5207,7 @@ void Challenge::TreeOfWisdomUpdate()
 		TreeOfWisdomToolUpdate(aGridItem);
 	}
 
-	if (mApp->mGameScene == SCENE_PLAYING && mChallengeStateCounter > 0)
+	if (mApp->mGameScene == SCENE_PLAYING && mChallengeStateCounter > 0 && !mTreeOfWisdomHoldSpeech)
 	{
 		mChallengeStateCounter--;
 	}

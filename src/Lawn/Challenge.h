@@ -90,6 +90,7 @@ public:
 	int32_t                 mRainCounter;
 	int32_t                 mTreeOfWisdomTalkIndex;
 	std::string             mTreeOfWisdomOverrideText;
+	bool                    mTreeOfWisdomHoldSpeech;
 
 public:
 	Challenge();

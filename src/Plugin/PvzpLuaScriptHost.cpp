@@ -804,6 +804,16 @@ namespace
 		return PushResult(theLua, nullptr);
 	}
 
+	int LuaSetTreeWisdomHold(lua_State* theLua)
+	{
+		Board* aBoard = GetBoard();
+		Challenge* aChallenge = aBoard != nullptr ? aBoard->mChallenge.get() : nullptr;
+		if (aChallenge == nullptr)
+			return PushResult(theLua, "no challenge");
+		aChallenge->mTreeOfWisdomHoldSpeech = lua_toboolean(theLua, 1) != 0;
+		return PushResult(theLua, nullptr);
+	}
+
 	int LuaCanPlant(lua_State* theLua)
 	{
 		const lua_Integer aSeedType = luaL_checkinteger(theLua, 1);
@@ -1204,7 +1214,7 @@ namespace
 		lua_pop(theLua, 1);
 
 		lua_newtable(theLua);
-		lua_pushinteger(theLua, 4);
+		lua_pushinteger(theLua, 5);
 		lua_setfield(theLua, -2, "api_version");
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");
@@ -1229,6 +1239,7 @@ namespace
 			{ "dialogs", &LuaGetDialogs },
 			{ "press_dialog_button", &LuaPressDialogButton },
 			{ "set_tree_wisdom_text", &LuaSetTreeWisdomText },
+			{ "set_tree_wisdom_hold", &LuaSetTreeWisdomHold },
 			{ "use_seed", &LuaUseSeed },
 			{ "can_plant", &LuaCanPlant },
 			{ "collect_drops", &LuaCollectDrops },
