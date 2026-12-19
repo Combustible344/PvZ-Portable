@@ -23,7 +23,6 @@
  */
 
 #include "Buffer.h"
-#include <SDL3/SDL_stdinc.h>
 #include <array>
 #include <bit>
 #include <format>
@@ -33,6 +32,70 @@
 constexpr const long POLYNOMIAL = 0x04c11db7L;
 
 using namespace Sexy;
+
+static void AppendUTF8CodePoint(std::string& theOut, uint32_t theCodePoint)
+{
+	if (theCodePoint <= 0x7F)
+	{
+		theOut.push_back(static_cast<char>(theCodePoint));
+	}
+	else if (theCodePoint <= 0x7FF)
+	{
+		theOut.push_back(static_cast<char>(0xC0 | (theCodePoint >> 6)));
+		theOut.push_back(static_cast<char>(0x80 | (theCodePoint & 0x3F)));
+	}
+	else if (theCodePoint <= 0xFFFF)
+	{
+		theOut.push_back(static_cast<char>(0xE0 | (theCodePoint >> 12)));
+		theOut.push_back(static_cast<char>(0x80 | ((theCodePoint >> 6) & 0x3F)));
+		theOut.push_back(static_cast<char>(0x80 | (theCodePoint & 0x3F)));
+	}
+	else
+	{
+		theOut.push_back(static_cast<char>(0xF0 | (theCodePoint >> 18)));
+		theOut.push_back(static_cast<char>(0x80 | ((theCodePoint >> 12) & 0x3F)));
+		theOut.push_back(static_cast<char>(0x80 | ((theCodePoint >> 6) & 0x3F)));
+		theOut.push_back(static_cast<char>(0x80 | (theCodePoint & 0x3F)));
+	}
+}
+
+static bool UTF16ToUTF8(const char* theData, int theLength, bool theBigEndian, std::string& theOut)
+{
+	theOut.clear();
+	if (theLength % 2 != 0)
+		return false;
+
+	for (int i = 0; i < theLength; i += 2)
+	{
+		const uint8_t aFirst = static_cast<uint8_t>(theData[i]);
+		const uint8_t aSecond = static_cast<uint8_t>(theData[i + 1]);
+		uint32_t aUnit = theBigEndian ? (static_cast<uint32_t>(aFirst) << 8) | aSecond
+			: (static_cast<uint32_t>(aSecond) << 8) | aFirst;
+		if (aUnit == 0)
+			break;
+
+		if (aUnit >= 0xD800 && aUnit <= 0xDBFF)
+		{
+			if (i + 3 >= theLength)
+				return false;
+			const uint8_t aThird = static_cast<uint8_t>(theData[i + 2]);
+			const uint8_t aFourth = static_cast<uint8_t>(theData[i + 3]);
+			const uint32_t aLow = theBigEndian ? (static_cast<uint32_t>(aThird) << 8) | aFourth
+				: (static_cast<uint32_t>(aFourth) << 8) | aThird;
+			if (aLow < 0xDC00 || aLow > 0xDFFF)
+				return false;
+			aUnit = 0x10000 + ((aUnit - 0xD800) << 10) + (aLow - 0xDC00);
+			i += 2;
+		}
+		else if (aUnit >= 0xDC00 && aUnit <= 0xDFFF)
+		{
+			return false;
+		}
+
+		AppendUTF8CodePoint(theOut, aUnit);
+	}
+	return true;
+}
 
 static constexpr char WEB_ENCODE_MAP[] = ".-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -51,7 +114,7 @@ static constexpr int WEB_DECODE_MAP[256] =
 , -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
 , -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 
-// Windows-1252 bytes 0x80-0x9F to Unicode codepoints (SDL_iconv mishandles this under Wine)
+// Windows-1252 bytes 0x80-0x9F to Unicode codepoints
 static constexpr char32_t WIN1252_TO_UNICODE[32] = {
 	0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
 	0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
@@ -192,24 +255,15 @@ bool Buffer::ToUTF8String(std::string* theString) const
 		return true;
 	}
 
-	char* aStringBuffer = nullptr;
 	if (aLen >= 2 && memcmp(aData, "\xFF\xFE", 2) == 0) {
-		if ((aLen - 2) % 2 != 0) return false;
-		aStringBuffer = SDL_iconv_string("UTF-8", "UTF-16LE", aData + 2, aLen - 2);
+		return UTF16ToUTF8(aData + 2, aLen - 2, false, *theString);
 	} else if (aLen >= 2 && memcmp(aData, "\xFE\xFF", 2) == 0) {
-		if ((aLen - 2) % 2 != 0) return false;
-		aStringBuffer = SDL_iconv_string("UTF-8", "UTF-16BE", aData + 2, aLen - 2);
+		return UTF16ToUTF8(aData + 2, aLen - 2, true, *theString);
 	} else if (IsValidUTF8(aData, aLen)) {
 		*theString = std::string(aData, aLen);
 		return true;
 	} else {
 		*theString = Win1252ToUTF8(aData, aLen);
-		return true;
-	}
-
-	if (aStringBuffer) {
-		*theString = std::string(aStringBuffer);
-		SDL_free(aStringBuffer);
 		return true;
 	}
 	return false;

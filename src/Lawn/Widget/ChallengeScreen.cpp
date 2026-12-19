@@ -31,7 +31,6 @@
 #include "../../PvzpLib/PvzpCommon.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "widget/WidgetManager.h"
-#include <SDL3/SDL.h>
 #include <algorithm>
 #include <format>
 #include <memory>

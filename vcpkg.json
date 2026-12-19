@@ -3,8 +3,7 @@
     "libjpeg-turbo",
     "libopenmpt",
     "libpng",
-    "sdl3",
-    "sdl3-mixer",
+    "libvorbis",
     "vulkan-headers",
     "zlib"
   ]

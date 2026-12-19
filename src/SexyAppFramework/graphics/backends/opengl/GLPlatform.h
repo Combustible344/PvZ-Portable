@@ -39,7 +39,7 @@
 #pragma warning(pop)
 #endif
 
-#include <SDL3/SDL.h>
+#include "platform/Platform.h"
 
 // Shared macro definitions — identical keywords in GLSL ES 1.00 and GLSL 1.20
 #define GLSL_VERT_MACROS \
@@ -54,12 +54,17 @@
 // When true, a desktop GL compatibility context is in use and shaders
 extern bool gDesktopGLFallback;
 
+inline GLADapiproc PlatformGetGLProc(const char* theName)
+{
+	return reinterpret_cast<GLADapiproc>(Sexy::GetPlatform()->GetOpenGLProcAddress(theName));
+}
+
 inline void PlatformGLInit()
 {
 #ifdef __SWITCH__
 	gladLoadGLES2((GLADloadfunc)eglGetProcAddress);
 #else
-	gladLoadGLES2((GLADloadfunc)SDL_GL_GetProcAddress);
+	gladLoadGLES2(&PlatformGetGLProc);
 #endif
 }
 

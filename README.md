@@ -24,7 +24,7 @@
 ### Graphics, Audio & Gameplay
 - **Isolated Renderer with Vulkan, Direct3D 11 and OpenGL Backends:** Game code draws only through the backend-neutral `Graphics`/`Image` API; texture caches, render hints, concrete image types, and the `RenderInterface` front end stay behind that interface. Backends implement a small `RenderBackend` boundary and desktop window/context setup is isolated in a small bootstrap layer. Desktop builds prefer the Vulkan 1.0 backend when Vulkan headers are available; Windows builds fall back to Direct3D 11 before OpenGL ES 2.0 / desktop OpenGL 2.1+, which remains the portable path for mobile, WebAssembly, consoles, and machines without a Vulkan or Direct3D 11 driver. See [docs/RENDERING.md](docs/RENDERING.md).
 - **Resizable Window:** Supports free window resizing and fullscreen scaling, lifting the fixed-resolution limitation of the original release.
-- **Authentic MO3 Music & Audio:** Powered by `SDL3_mixer` and `libopenmpt` for accurate playback of the original `.mo3` tracker module soundtrack and sound effects.
+- **Authentic MO3 Music & Audio:** Powered by `libopenmpt` for the original `.mo3` tracker soundtrack and `libvorbis` for the original OGG sound effects, mixed through a native Win32 waveOut backend.
 - **Unlockable Limbo Page:** Restores access to the hidden mini-games page from the original game. To unlock it, open the Mini-Games, Puzzle, or Survival selection screen and click or tap any blank area 5 times in quick succession.
 - **Deterministic Replay System:** Record gameplay sessions into compact `.dmo` files and play them back deterministically for debugging or regression testing.
 
@@ -111,7 +111,7 @@ Download the prebuilt `arm64-v8a` APK from [Releases](https://github.com/wszqkzq
 
 *Notes:*
 - All files are stored under `Android/data/io.github.wszqkzqk.pvzportable/files/`. Imports and exports use the Android Storage Access Framework (SAF), so no broad storage permissions are required.
-- The Android build preserves the desktop game's 4:3 aspect ratio and mouse-driven interaction model via SDL3 touch-to-mouse mapping, without mobile-specific UI redesigns.
+- The Android build uses a native NativeActivity + Vulkan/EGL OpenGL ES backend (Vulkan is preferred when available) and preserves the desktop game's 4:3 aspect ratio and mouse-driven interaction model via touch-to-mouse mapping.
 
 ### iOS / iPadOS
 
@@ -197,27 +197,16 @@ During replay, the following viewer controls are available:
 
 - **Build System:** `CMake` (>= 3.12), `Ninja`
 - **Compiler:** C++20-capable compiler and standard library (`GCC`, `Clang`, or `MSVC`)
-- **Libraries:** `SDL3` (>= 3.2.12), `SDL3_mixer`, `libopenmpt`, `libpng`, `libjpeg-turbo`, `zlib`
-- **Graphics APIs:** `OpenGL ES 2.0` or `OpenGL 2.1+` headers/drivers; optionally Vulkan 1.0 headers for the preferred desktop backend (the Vulkan loader is opened dynamically at runtime, so no Vulkan import library is required). Windows builds also support the Direct3D 11 backend using the Direct3D 11/DXGI headers and import libraries included with MinGW-w64 or the Windows SDK.
+- **Libraries:** `libopenmpt`, `libvorbis`, `libogg`, `libpng`, `libjpeg-turbo`, `zlib`
+- **Graphics APIs:** `OpenGL ES 2.0` or `OpenGL 2.1+` headers/drivers; optionally Vulkan 1.0 headers for the preferred Windows/Android backend (the Vulkan loader is opened dynamically at runtime, so no Vulkan import library is required). Windows builds also support the Direct3D 11 backend using the Direct3D 11/DXGI headers and import libraries included with MinGW-w64 or the Windows SDK.
 
-Install dependencies for your platform:
+The native platform layer supports Windows and Android. Windows dependencies (MSYS2 UCRT64):
 
-- **Arch Linux:**
   ```bash
-  sudo pacman -S --needed base-devel cmake libjpeg-turbo libopenmpt libpng ninja sdl3 sdl3_mixer vulkan-headers
+  pacman -S --needed base-devel mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libjpeg-turbo mingw-w64-ucrt-x86_64-libopenmpt mingw-w64-ucrt-x86_64-libogg mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-libvorbis mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-vulkan-headers
   ```
-- **Debian / Ubuntu:**
-  ```bash
-  sudo apt install cmake ninja-build libjpeg-dev libopenmpt-dev libpng-dev libsdl3-dev libsdl3-mixer-dev libvulkan-dev
-  ```
-- **Windows (MSYS2 UCRT64):**
-  ```bash
-  pacman -S --needed base-devel mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libjpeg-turbo mingw-w64-ucrt-x86_64-libopenmpt mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-sdl3-mixer mingw-w64-ucrt-x86_64-vulkan-headers
-  ```
-- **macOS (Homebrew):**
-  ```bash
-  brew install cmake dylibbundler jpeg-turbo libopenmpt libpng ninja sdl3 sdl3_mixer vulkan-headers
-  ```
+
+The Android project is under `android/` and uses Gradle with the NDK. Set `VCPKG_ROOT` to a vcpkg checkout containing the `arm64-android` dependencies (libopenmpt, libvorbis, libogg, libpng, libjpeg-turbo, zlib), then build the debug APK with `assembleDebug` (or Android Studio). Android audio uses OpenSL ES output with the shared software mixer/decoders and pauses/resumes with the activity, soft-keyboard text input is forwarded through `InputConnection`, and native window recreation rebuilds the Vulkan surface and swapchain. Clipboard and error message boxes use the Android framework through JNI.
 
 ### Compiling
 
@@ -245,12 +234,12 @@ Pass `-D<OPTION>=ON/OFF` during the `cmake -B build` step to customize the build
 | `LOW_MEMORY` | `OFF` | Reduce memory footprint by disabling resource pre-caching (intended for consoles with limited RAM). |
 | `CONSOLE` | `OFF` (`ON` in `Debug` builds) | Attach a stdout/stderr console window on Windows. |
 | `BUILD_STATIC` | `OFF` | Statically link dependencies on Windows (MinGW) and glibc-based Linux. For MSVC, use a vcpkg `-static` triplet instead. |
-| `PVZP_ENABLE_VULKAN` | `ON` | Build the Vulkan renderer on desktop platforms when Vulkan headers are found. When disabled, or when no headers are available, the Vulkan backend is omitted; other available backends remain. |
+| `PVZP_ENABLE_VULKAN` | `ON` | Build the Vulkan renderer on Windows and Android when Vulkan headers are found. When disabled, or when no headers are available, the Vulkan backend is omitted; other available backends remain. |
 | `PVZP_ENABLE_D3D11` | `ON` | Build the Direct3D 11 renderer on Windows when the Direct3D 11 and DXGI headers/libraries are found. |
 
 ### Renderer Backend Selection
 
-Desktop builds use `auto` mode by default: they try the Vulkan backend first (when compiled in), then Direct3D 11 on Windows (when compiled in), and finally the portable OpenGL backend. The OpenGL backend remains available everywhere and can be forced for comparison or troubleshooting.
+Windows and Android builds use `auto` mode by default: they try the Vulkan backend first (when compiled in), then Direct3D 11 on Windows (when compiled in), and finally the portable OpenGL backend. The OpenGL backend remains available everywhere and can be forced for comparison or troubleshooting.
 
 Set the `PVZP_RENDER_BACKEND` environment variable to choose a backend:
 
@@ -325,6 +314,6 @@ This project's code is licensed under the [**GNU Lesser General Public License v
 
 ### Acknowledgments
 - **PopCap Games** for creating *Plants vs. Zombies* and releasing the SexyAppFramework under a permissive license.
-- **The SDL Team** for SDL3 and SDL3_mixer, which power the cross-platform windowing, input, rendering, and audio backends.
+- **The libogg / libvorbis contributors** for the native OGG audio decoding path.
 - **The OpenMPT Team** for `libopenmpt`, enabling accurate MO3 tracker music playback.
 - All community contributors and researchers, especially [@Headshotnoby](https://github.com/headshot2017) and [@Patoke](https://github.com/Patoke) for their foundational work.

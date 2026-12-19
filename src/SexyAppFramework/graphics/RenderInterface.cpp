@@ -27,8 +27,6 @@
 #include "graphics/MemoryImage.h"
 #include "SexyAppBase.h"
 
-#include <SDL3/SDL.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -36,6 +34,7 @@
 #include <vector>
 
 #include "misc/Log.h"
+#include "platform/Platform.h"
 
 using namespace Sexy;
 
@@ -266,14 +265,16 @@ void RenderInterface::UpdateViewport()
 	int width = 1280, height = 720;
 #else
 	int width, height;
-	SDL_GetWindowSizeInPixels(mApp->mWindow.get(), &width, &height);
+	if (GetPlatform() == nullptr)
+		return;
+	GetPlatform()->GetDrawableSize(width, height);
 #endif
 	if (width <= 0 || height <= 0)
 		return;
 
 	int windowWidth = width, windowHeight = height;
 #ifndef __SWITCH__
-	SDL_GetWindowSize(mApp->mWindow.get(), &windowWidth, &windowHeight);
+	GetPlatform()->GetWindowSize(windowWidth, windowHeight);
 #endif
 	if (windowWidth <= 0 || windowHeight <= 0)
 		return;
@@ -350,6 +351,20 @@ bool RenderInterface::Init()
 
 	LogInfoLn("Render backend initialized: {} (max texture {}px, pixel formats 0x{:x})",
 		mBackend->GetName(), mMaxTextureSize, mSupportedPixelFormats);
+	return true;
+}
+
+bool RenderInterface::RecreateSurface()
+{
+	if (mBackend == nullptr)
+		return false;
+	GfxFlush();
+	if (!mBackend->RecreateSurface())
+	{
+		LogErrorLn("Failed to recreate render surface for {}", mBackend->GetName());
+		return false;
+	}
+	UpdateViewport();
 	return true;
 }
 

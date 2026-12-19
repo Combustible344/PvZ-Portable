@@ -24,12 +24,12 @@
 
 #include "SexyApp.h"
 
-#include <SDL3/SDL.h>
 #include <time.h>
 #include <cstdio>
 #include <format>
 #include <string_view>
 #include "misc/Log.h"
+#include "platform/Platform.h"
 
 using namespace Sexy;
 
@@ -114,9 +114,8 @@ void SexyApp::InitPropertiesHook()
 	LoadProperties("properties/partner.xml", false, checkSig);
 
 	mProdName = GetString("ProdName", mProdName);
-#if !defined(SDL_PLATFORM_IOS) && (!defined(__ANDROID__) || defined(__TERMUX__)) && !defined(__SWITCH__) && !defined(__EMSCRIPTEN__)
-	mIsWindowed = GetBoolean("DefaultWindowed", mIsWindowed);
-#endif
+	if (GetPlatform() != nullptr && GetPlatform()->GetCapabilities().windowedModeSupported)
+		mIsWindowed = GetBoolean("DefaultWindowed", mIsWindowed);
 }
 
 void SexyApp::Init()

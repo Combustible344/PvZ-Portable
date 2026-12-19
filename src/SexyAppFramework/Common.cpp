@@ -29,9 +29,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cstdio>
 #include <fstream>
 #include <mutex>
-#include <SDL3/SDL.h>
+#include "platform/Platform.h"
 
 bool Sexy::gDebug = false;
 static Sexy::MTRand gMTRand;
@@ -55,6 +56,14 @@ static inline bool IsUnicodeSpace(char32_t theChar)
 static std::ofstream gLogFileSink;
 static std::mutex gLogFileSinkMutex;
 
+static void WriteDebugOutput(std::string_view theText)
+{
+	std::fwrite(theText.data(), 1, theText.size(), stderr);
+	std::fputc('\n', stderr);
+	std::fflush(stderr);
+	Sexy::PlatformWriteDebugOutput(theText);
+}
+
 void Sexy::RegisterLogFileSink(std::string_view thePath)
 {
 	InvalidateFileCache();
@@ -68,7 +77,7 @@ void Sexy::DispatchLogLn(SexyLogPriority thePriority, std::string_view theText)
 	if (theText.empty())
 		return;
 
-	SDL_LogMessage(SDL_LOG_CATEGORY_APPLICATION, thePriority == SexyLogPriority::Error ? SDL_LOG_PRIORITY_ERROR : SDL_LOG_PRIORITY_INFO, "%.*s", static_cast<int>(theText.size()), theText.data());
+	WriteDebugOutput(theText);
 
 	std::scoped_lock aLock(gLogFileSinkMutex);
 	if (gLogFileSink.is_open())
@@ -76,7 +85,7 @@ void Sexy::DispatchLogLn(SexyLogPriority thePriority, std::string_view theText)
 		gLogFileSink << theText << '\n' << std::flush;
 		if (!gLogFileSink)
 		{
-			SDL_LogMessage(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_ERROR, "%s", "Failed to write to log file");
+			WriteDebugOutput("Failed to write to log file");
 			gLogFileSink.close();
 		}
 	}

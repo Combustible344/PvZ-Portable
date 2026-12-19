@@ -21,7 +21,6 @@
 
 #include <time.h>
 #include <algorithm>
-#include <SDL3/SDL.h>
 #include <format>
 #include <memory>
 #include <iterator>
@@ -74,6 +73,7 @@
 #include "widget/WidgetManager.h"
 #include "sound/SoundInstance.h"
 #include "Widget/AchievementsScreen.h"
+#include "platform/Platform.h"
 
 constexpr const int ZOMBIE_COUNTDOWN_FIRST_WAVE = 1800;
 constexpr const int ZOMBIE_COUNTDOWN = 2500;
@@ -380,7 +380,7 @@ void Board::SaveGame(const std::string& theFileName)
 
 void Board::ResetFPSStats()
 {
-	int64_t aTickCount = SDL_GetTicks();
+	int64_t aTickCount = PlatformGetTicks();
 	mStartDrawTime = aTickCount;
 	mIntervalDrawTime = aTickCount;
 	mDrawCount = 1;
@@ -7515,7 +7515,7 @@ void Board::Draw(Graphics* g)
 
 	if (mDrawCount && mCutScene->mPreloaded)
 	{
-		int64_t aTickCount = SDL_GetTicks();
+		int64_t aTickCount = PlatformGetTicks();
 		int64_t aIntervalDraws = mDrawCount - mIntervalDrawCountStart;
 		int64_t aInterval = aTickCount - mIntervalDrawTime;
 		if (aInterval > 10000)

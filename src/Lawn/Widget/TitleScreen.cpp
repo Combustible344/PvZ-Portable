@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <memory>
 #include <iterator>
+#include "platform/Platform.h"
 
 TitleScreen::TitleScreen(LawnApp* theApp)
 {
@@ -94,7 +95,7 @@ void TitleScreen::Draw(Graphics* g)
 
 		if (!mDrawnYet)
 		{
-			PvzpLogLn("First Draw Time: {} ms", SDL_GetTicks() - mApp->mTimeLoaded);
+			PvzpLogLn("First Draw Time: {} ms", PlatformGetTicks() - mApp->mTimeLoaded);
 			mDrawnYet = true;
 		}
 

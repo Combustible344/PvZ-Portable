@@ -30,7 +30,7 @@ namespace Sexy
 {
 
 // Direct3D 11 backend for Windows. The swapchain is created from the HWND
-// owned by SDL; the shaders are HLSL compiled at runtime with the system's
+// owned by the platform layer; the shaders are HLSL compiled at runtime with the system's
 // d3dcompiler_47.dll, so no separate shader build step is required.
 class D3D11Backend final : public RenderBackend
 {

@@ -21,30 +21,125 @@
 
 package io.github.wszqkzqk.pvzportable;
 
+import android.app.AlertDialog;
+import android.app.NativeActivity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.InputType;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
-import android.view.WindowManager;
-import android.widget.RelativeLayout;
-import android.window.OnBackInvokedCallback;
-import android.window.OnBackInvokedDispatcher;
-
-import org.libsdl.app.SDLActivity;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.FrameLayout;
 
 import java.io.File;
 
-public class PvZPortableActivity extends SDLActivity {
+public class PvZPortableActivity extends NativeActivity {
     private static final String TAG = "PvZPortable";
-    private OnBackInvokedCallback mBackCallback;
+    private static volatile PvZPortableActivity sInstance;
+    private View mInputView;
+    private View mPreviousFocusView;
+
+    private static native void nativeCommitText(String text);
+    private static native void nativeKeyEvent(int keyCode, int action);
+    private static native void nativeDeleteBackward(int count);
+
+    public static void showSoftKeyboard() {
+        PvZPortableActivity activity = sInstance;
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            if (activity.mInputView == null) return;
+            activity.mInputView.setFocusable(true);
+            activity.mInputView.setFocusableInTouchMode(true);
+            View focused = activity.getCurrentFocus();
+            if (focused != null && focused != activity.mInputView) {
+                activity.mPreviousFocusView = focused;
+            }
+            activity.mInputView.requestFocus();
+            InputMethodManager imm = activity.getSystemService(InputMethodManager.class);
+            if (imm != null) imm.showSoftInput(activity.mInputView, 0);
+        });
+    }
+
+    public static void hideSoftKeyboard() {
+        PvZPortableActivity activity = sInstance;
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            if (activity.mInputView == null) return;
+            InputMethodManager imm = activity.getSystemService(InputMethodManager.class);
+            if (imm != null) imm.hideSoftInputFromWindow(activity.mInputView.getWindowToken(), 0);
+            activity.mInputView.clearFocus();
+            activity.mInputView.setFocusable(false);
+            activity.mInputView.setFocusableInTouchMode(false);
+            View previous = activity.mPreviousFocusView;
+            activity.mPreviousFocusView = null;
+            if (previous != null && previous.isAttachedToWindow()) previous.requestFocus();
+        });
+    }
+
+    public static void setClipboardText(final String text) {
+        final PvZPortableActivity activity = sInstance;
+        if (activity == null || text == null) return;
+        activity.runOnUiThread(() -> {
+            try {
+                ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("PvZ-Portable", text));
+                }
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Unable to set clipboard text", e);
+            }
+        });
+    }
+
+    public static String getClipboardText() {
+        final PvZPortableActivity activity = sInstance;
+        if (activity == null) return "";
+        try {
+            ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
+            if (clipboard == null || !clipboard.hasPrimaryClip()) return "";
+            ClipData clip = clipboard.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return "";
+            CharSequence text = clip.getItemAt(0).coerceToText(activity);
+            return text != null ? text.toString() : "";
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Unable to read clipboard text", e);
+            return "";
+        }
+    }
+
+    public static void showMessageBox(final String title, final String text) {
+        final PvZPortableActivity activity = sInstance;
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            try {
+                new AlertDialog.Builder(activity)
+                    .setTitle(title)
+                    .setMessage(text)
+                    .setCancelable(false)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+            } catch (RuntimeException e) {
+                Log.e(TAG, "Unable to show message box", e);
+            }
+        });
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        sInstance = this;
         File extDir = getExternalFilesDir(null);
         if (extDir != null && !extDir.exists()) extDir.mkdirs();
         Log.i(TAG, "Resource dir: " + (extDir != null ? extDir.getAbsolutePath() : "null"));
@@ -57,16 +152,8 @@ public class PvZPortableActivity extends SDLActivity {
         }
 
         super.onCreate(savedInstanceState);
+        installInputView();
         hideSystemUI();
-        setupImeLayoutAdjustment();
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            mBackCallback = this::dispatchBackToSdl;
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                mBackCallback
-            );
-        }
     }
 
     @Override
@@ -76,22 +163,91 @@ public class PvZPortableActivity extends SDLActivity {
     }
 
     @Override
-    public void onBackPressed() {
-        dispatchBackToSdl();
+    protected void onPause() {
+        hideSoftKeyboard();
+        super.onPause();
     }
 
     @Override
     protected void onDestroy() {
-        if (mBackCallback != null) {
-            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(mBackCallback);
-            mBackCallback = null;
-        }
+        if (sInstance == this) sInstance = null;
         super.onDestroy();
     }
 
-    private void dispatchBackToSdl() {
-        SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_BACK);
-        SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_BACK);
+    private void installInputView() {
+        mInputView = new View(this) {
+            @Override
+            public boolean onCheckIsTextEditor() {
+                return true;
+            }
+
+            @Override
+            public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+                return createInputConnection(outAttrs);
+            }
+        };
+        mInputView.setFocusable(true);
+        mInputView.setFocusableInTouchMode(true);
+        mInputView.setBackgroundColor(Color.TRANSPARENT);
+        ViewGroup content = findViewById(android.R.id.content);
+        if (content != null) {
+            content.addView(mInputView, new FrameLayout.LayoutParams(1, 1));
+        }
+    }
+
+    private InputConnection createInputConnection(EditorInfo outAttrs) {
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+        outAttrs.imeOptions = EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+        return new BaseInputConnection(mInputView, false) {
+            @Override
+            public boolean commitText(CharSequence text, int newCursorPosition) {
+                if (text != null) nativeCommitText(text.toString());
+                return true;
+            }
+
+            @Override
+            public boolean setComposingText(CharSequence text, int newCursorPosition) {
+                return true;
+            }
+
+            @Override
+            public boolean setComposingRegion(int start, int end) {
+                return true;
+            }
+
+            @Override
+            public boolean finishComposingText() {
+                return true;
+            }
+
+            @Override
+            public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+                if (beforeLength > 0) nativeDeleteBackward(beforeLength);
+                for (int i = 0; i < afterLength; i++) {
+                    nativeKeyEvent(KeyEvent.KEYCODE_FORWARD_DEL, KeyEvent.ACTION_DOWN);
+                    nativeKeyEvent(KeyEvent.KEYCODE_FORWARD_DEL, KeyEvent.ACTION_UP);
+                }
+                return true;
+            }
+
+            @Override
+            public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+                return deleteSurroundingText(beforeLength, afterLength);
+            }
+
+            @Override
+            public boolean sendKeyEvent(KeyEvent event) {
+                if (event != null) nativeKeyEvent(event.getKeyCode(), event.getAction());
+                return true;
+            }
+
+            @Override
+            public boolean performEditorAction(int actionCode) {
+                nativeKeyEvent(KeyEvent.KEYCODE_ENTER, KeyEvent.ACTION_DOWN);
+                nativeKeyEvent(KeyEvent.KEYCODE_ENTER, KeyEvent.ACTION_UP);
+                return true;
+            }
+        };
     }
 
     private void hideSystemUI() {
@@ -113,41 +269,6 @@ public class PvZPortableActivity extends SDLActivity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         }
-    }
-
-    private void setupImeLayoutAdjustment() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING); // legacy adjustPan is inert with edge-to-edge on R+
-            View content = findViewById(android.R.id.content);
-            content.setOnApplyWindowInsetsListener((v, insets) -> {
-                int shift = 0;
-                if (insets.isVisible(WindowInsets.Type.ime()) && mTextEdit != null) {
-                    int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                    View dummyEdit = mTextEdit; // DummyEdit is package-private, access via View
-                    if (dummyEdit.getLayoutParams() instanceof RelativeLayout.LayoutParams) {
-                        RelativeLayout.LayoutParams p = (RelativeLayout.LayoutParams) dummyEdit.getLayoutParams();
-                        shift = Math.max(0, p.topMargin + p.height - (v.getHeight() - imeBottom));
-                    }
-                }
-                mLayout.setTranslationY(-shift);
-                return v.onApplyWindowInsets(insets);
-            });
-        } else {
-            getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
-        }
-    }
-
-    @Override
-    protected String[] getLibraries() {
-        return new String[]{"main"};
-    }
-
-    @Override
-    public void setRequestedOrientation(int requestedOrientation) {
-        if (requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
-            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE;
-        }
-        super.setRequestedOrientation(requestedOrientation);
     }
 
     private static boolean hasGameResources(File dir) {

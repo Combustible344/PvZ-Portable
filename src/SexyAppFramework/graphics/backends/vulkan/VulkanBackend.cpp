@@ -22,12 +22,11 @@
 #define VK_NO_PROTOTYPES
 
 #include <vulkan/vulkan.h>
-#include <SDL3/SDL.h>
-#include <SDL3/SDL_vulkan.h>
 
 #include "graphics/backends/vulkan/VulkanBackend.h"
 #include "SexyAppBase.h"
 #include "misc/Log.h"
+#include "platform/Platform.h"
 #include "shaders/VulkanShaderData.inc"
 
 #include <algorithm>
@@ -326,6 +325,7 @@ struct VulkanBackend::Impl
 	bool CreateSwapchainResources();
 	void DestroySwapchainResources();
 	bool RecreateSwapchain();
+	bool RecreateSurface();
 	void DestroyPipelinesAndRenderPass();
 
 	// ----- sync and frames -----------------------------------------------
@@ -507,17 +507,17 @@ bool VulkanBackend::Impl::Initialize(SexyAppBase* theApp)
 		return true;
 	app = theApp;
 
-	if (!SDL_Vulkan_LoadLibrary(nullptr))
+	if (GetPlatform() == nullptr || !GetPlatform()->LoadVulkanLoader())
 	{
-		LogErrorLn("Vulkan: failed to load loader: {}", SDL_GetError());
+		LogErrorLn("Vulkan: failed to load the Vulkan loader");
 		return false;
 	}
 	libraryLoaded = true;
 
-	vk.getInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr());
+	vk.getInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(GetPlatform()->GetVulkanGetInstanceProcAddr());
 	if (vk.getInstanceProcAddr == nullptr)
 	{
-		LogErrorLn("Vulkan: SDL_Vulkan_GetVkGetInstanceProcAddr returned null");
+		LogErrorLn("Vulkan: vkGetInstanceProcAddr returned null");
 		goto fail;
 	}
 	vk.vkCreateInstance = reinterpret_cast<PFN_vkCreateInstance>(
@@ -529,10 +529,14 @@ bool VulkanBackend::Impl::Initialize(SexyAppBase* theApp)
 	}
 	if (!CreateInstance() || !LoadInstanceFunctions())
 		goto fail;
-	if (!SDL_Vulkan_CreateSurface(app->mWindow.get(), instance, nullptr, &surface))
 	{
-		LogErrorLn("Vulkan: failed to create surface: {}", SDL_GetError());
-		goto fail;
+		uint64_t aSurface = 0;
+		if (!GetPlatform()->CreateVulkanSurface(instance, aSurface))
+		{
+			LogErrorLn("Vulkan: failed to create surface");
+			goto fail;
+		}
+		surface = (VkSurfaceKHR)aSurface;
 	}
 	if (!PickPhysicalDevice())
 		goto fail;
@@ -566,7 +570,7 @@ fail:
 
 void VulkanBackend::Impl::Shutdown()
 {
-	if (device != VK_NULL_HANDLE)
+	if (device != VK_NULL_HANDLE && vk.vkDeviceWaitIdle != nullptr)
 		vk.vkDeviceWaitIdle(device);
 
 	if (device != VK_NULL_HANDLE)
@@ -633,24 +637,24 @@ void VulkanBackend::Impl::Shutdown()
 		tempCommandBuffer = VK_NULL_HANDLE;
 	}
 
-	if (device != VK_NULL_HANDLE)
+	if (device != VK_NULL_HANDLE && vk.vkDestroyDevice != nullptr)
 	{
 		vk.vkDestroyDevice(device, nullptr);
 		device = VK_NULL_HANDLE;
 	}
 	if (surface != VK_NULL_HANDLE && instance != VK_NULL_HANDLE)
 	{
-		SDL_Vulkan_DestroySurface(instance, surface, nullptr);
+		GetPlatform()->DestroyVulkanSurface(instance, static_cast<uint64_t>(reinterpret_cast<uintptr_t>(surface)));
 		surface = VK_NULL_HANDLE;
 	}
-	if (instance != VK_NULL_HANDLE)
+	if (instance != VK_NULL_HANDLE && vk.vkDestroyInstance != nullptr)
 	{
 		vk.vkDestroyInstance(instance, nullptr);
 		instance = VK_NULL_HANDLE;
 	}
 	if (libraryLoaded)
 	{
-		SDL_Vulkan_UnloadLibrary();
+		GetPlatform()->UnloadVulkanLoader();
 		libraryLoaded = false;
 	}
 
@@ -687,9 +691,13 @@ void VulkanBackend::Impl::Shutdown()
 bool VulkanBackend::Impl::LoadInstanceFunctions()
 {
 	const VkInstance aInstance = instance;
+	// Android's loader only resolves global commands with a NULL instance;
+	// other loaders return them for both, so fall back to the NULL lookup.
 #define PVZP_VK_LOAD(name) \
 	do { \
 		vk.name = reinterpret_cast<PFN_##name>(vk.getInstanceProcAddr(aInstance, #name)); \
+		if (vk.name == nullptr) \
+			vk.name = reinterpret_cast<PFN_##name>(vk.getInstanceProcAddr(VK_NULL_HANDLE, #name)); \
 		if (vk.name == nullptr) { \
 			Sexy::LogErrorLn("Vulkan: missing instance function {}", #name); \
 			return false; \
@@ -703,10 +711,10 @@ bool VulkanBackend::Impl::LoadInstanceFunctions()
 bool VulkanBackend::Impl::CreateInstance()
 {
 	uint32_t extensionCount = 0;
-	const char* const* extensions = SDL_Vulkan_GetInstanceExtensions(&extensionCount);
+	const char* const* extensions = GetPlatform()->GetVulkanInstanceExtensions(&extensionCount);
 	if (extensions == nullptr)
 	{
-		LogErrorLn("Vulkan: SDL_Vulkan_GetInstanceExtensions failed: {}", SDL_GetError());
+		LogErrorLn("Vulkan: failed to obtain platform instance extensions");
 		return false;
 	}
 
@@ -1114,7 +1122,6 @@ bool VulkanBackend::Impl::CreateSwapchainObject()
 		LogVkFailure("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", result);
 		return false;
 	}
-
 	uint32_t formatCount = 0;
 	vk.vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &formatCount, nullptr);
 	if (formatCount == 0)
@@ -1174,7 +1181,8 @@ bool VulkanBackend::Impl::CreateSwapchainObject()
 	if (extent.width == std::numeric_limits<uint32_t>::max())
 	{
 		int windowWidth = 0, windowHeight = 0;
-		SDL_GetWindowSizeInPixels(app->mWindow.get(), &windowWidth, &windowHeight);
+		if (GetPlatform() != nullptr)
+			GetPlatform()->GetDrawableSize(windowWidth, windowHeight);
 		extent.width = std::clamp<uint32_t>((uint32_t)std::max(windowWidth, 1), capabilities.minImageExtent.width, capabilities.maxImageExtent.width);
 		extent.height = std::clamp<uint32_t>((uint32_t)std::max(windowHeight, 1), capabilities.minImageExtent.height, capabilities.maxImageExtent.height);
 	}
@@ -1221,6 +1229,13 @@ bool VulkanBackend::Impl::CreateSwapchainObject()
 	createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 	createInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	createInfo.preTransform = capabilities.currentTransform;
+#ifdef __ANDROID__
+	// Android reports the display rotation through currentTransform. Leaving
+	// the transform to the compositor avoids having to rotate every Android
+	// viewport and keeps the cross-platform renderer's logical coordinates.
+	if ((capabilities.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) != 0)
+		createInfo.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+#endif
 	createInfo.compositeAlpha = compositeAlpha;
 	createInfo.presentMode = presentMode;
 	createInfo.clipped = VK_TRUE;
@@ -1529,6 +1544,44 @@ bool VulkanBackend::Impl::RecreateSwapchain()
 	DestroySwapchainResources();
 	swapchainDirty = false;
 	return CreateSwapchainResources();
+}
+
+bool VulkanBackend::Impl::RecreateSurface()
+{
+	if (!initialized || instance == VK_NULL_HANDLE || device == VK_NULL_HANDLE)
+		return false;
+	if (vk.vkDeviceWaitIdle(device) != VK_SUCCESS)
+		return false;
+	if (lastSubmittedSerial > completedSerial)
+	{
+		completedSerial = lastSubmittedSerial;
+		PurgeRetiredTextures();
+	}
+
+	DestroySwapchainResources();
+	if (surface != VK_NULL_HANDLE)
+	{
+		GetPlatform()->DestroyVulkanSurface(instance,
+			static_cast<uint64_t>(reinterpret_cast<uintptr_t>(surface)));
+		surface = VK_NULL_HANDLE;
+	}
+
+	uint64_t aSurface = 0;
+	if (!GetPlatform()->CreateVulkanSurface(instance, aSurface))
+	{
+		LogErrorLn("Vulkan: failed to create the recreated Android surface");
+		swapchainDirty = true;
+		return false;
+	}
+	surface = reinterpret_cast<VkSurfaceKHR>(static_cast<uintptr_t>(aSurface));
+	swapchainDirty = false;
+	if (!CreateSwapchainResources())
+	{
+		LogErrorLn("Vulkan: failed to recreate the swapchain");
+		swapchainDirty = true;
+		return false;
+	}
+	return true;
 }
 
 // ============================================================================
@@ -2307,8 +2360,18 @@ void VulkanBackend::Impl::PresentFrame()
 	presentInfo.pSwapchains = &swapchain;
 	presentInfo.pImageIndices = &currentSwapImage;
 	result = vk.vkQueuePresentKHR(queue, &presentInfo);
-	if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
+	if (result == VK_ERROR_OUT_OF_DATE_KHR)
 		swapchainDirty = true;
+	else if (result == VK_SUBOPTIMAL_KHR)
+	{
+		// Android's compositor asks for a different pre-rotation once the
+		// surface is already presenting upright. Recreating every frame would
+		// just hit the same result; resizing still dirties the swapchain via
+		// SetViewportSize, and OUT_OF_DATE is handled above.
+#ifndef __ANDROID__
+		swapchainDirty = true;
+#endif
+	}
 	else if (result != VK_SUCCESS)
 		LogVkFailure("vkQueuePresentKHR", result);
 
@@ -2324,10 +2387,10 @@ void VulkanBackend::Impl::SetViewportSize(int x, int y, int width, int height)
 	viewportWidth = width;
 	viewportHeight = height;
 
-	if (app == nullptr || app->mWindow == nullptr)
+	if (app == nullptr || GetPlatform() == nullptr || !GetPlatform()->HasWindow())
 		return;
 	int windowWidth = 0, windowHeight = 0;
-	SDL_GetWindowSizeInPixels(app->mWindow.get(), &windowWidth, &windowHeight);
+	GetPlatform()->GetDrawableSize(windowWidth, windowHeight);
 	if (windowWidth > 0 && windowHeight > 0 && (windowWidth != lastWindowWidth || windowHeight != lastWindowHeight))
 	{
 		lastWindowWidth = windowWidth;
@@ -2360,6 +2423,11 @@ void VulkanBackend::Shutdown()
 {
 	if (mImpl)
 		mImpl->Shutdown();
+}
+
+bool VulkanBackend::RecreateSurface()
+{
+	return mImpl->RecreateSurface();
 }
 
 const char* VulkanBackend::GetName() const

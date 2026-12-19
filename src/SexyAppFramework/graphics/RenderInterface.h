@@ -103,6 +103,7 @@ public:
 	RenderImage*			GetScreenImage();
 	void					UpdateViewport();
 	bool					Init();
+	bool					RecreateSurface();
 	bool					Redraw(Rect* theClipRect = nullptr);
 	void					SetVideoOnlyDraw(bool videoOnly);
 

@@ -19,17 +19,10 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-// This integration layer is compiled as an empty translation unit on the
-// console/Web platform paths, which provide their own window/context creation.
-#if !defined(__SWITCH__) && !defined(__EMSCRIPTEN__)
-
-#include <SDL3/SDL.h>
-
 #include <cctype>
 #include <cstdlib>
 #include <memory>
 #include <string>
-#include <utility>
 
 #include "SexyAppBase.h"
 #include "graphics/RenderBackend.h"
@@ -37,6 +30,7 @@
 #include "graphics/RenderInterface.h"
 #include "graphics/backends/opengl/GLBackend.h"
 #include "misc/Log.h"
+#include "platform/Platform.h"
 
 using namespace Sexy;
 
@@ -66,46 +60,59 @@ RenderBackendKind GetConfiguredRenderBackendKind()
 	return RenderBackendKind::Auto;
 }
 
+PlatformWindowDesc MakeWindowDesc(SexyAppBase* theApp)
+{
+	PlatformWindowDesc aDesc;
+	aDesc.title = theApp->mTitle;
+	aDesc.width = theApp->mWidth;
+	aDesc.height = theApp->mHeight;
+	aDesc.fullscreen = !theApp->mIsWindowed;
+	aDesc.resizable = true;
+	aDesc.highPixelDensity = true;
+	return aDesc;
 }
+
+bool TryInitializeBackend(SexyAppBase* theApp, RenderBackendKind theKind)
+{
+	PlatformBackend* aPlatform = GetPlatform();
+	if (!aPlatform->CreateWindow(MakeWindowDesc(theApp)))
+		return false;
+
+	theApp->mRenderInterface = std::make_unique<RenderInterface>(theApp, theKind);
+	if (theApp->InitRenderInterface())
+		return true;
+
+	theApp->mRenderInterface.reset();
+	aPlatform->DestroyWindow();
+	return false;
+}
+
+} // namespace
 
 bool Sexy::InitializeRenderPlatform(SexyAppBase* theApp)
 {
+	if (GetPlatform() == nullptr)
+		return false;
+
 	const RenderBackendKind aWanted = GetConfiguredRenderBackendKind();
 	bool aCreated = false;
 
 #ifdef PVZP_HAVE_VULKAN
 	if (aWanted == RenderBackendKind::Vulkan || aWanted == RenderBackendKind::Auto)
 	{
-		SDL_WindowFlags vulkanFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE
-			| SDL_WINDOW_HIGH_PIXEL_DENSITY | (!theApp->mIsWindowed ? SDL_WINDOW_FULLSCREEN : 0);
-		SDLWindowPtr aVulkanWindow(SDL_CreateWindow(theApp->mTitle.c_str(), theApp->mWidth, theApp->mHeight, vulkanFlags), &SDL_DestroyWindow);
-
-		if (aVulkanWindow)
+		aCreated = TryInitializeBackend(theApp, RenderBackendKind::Vulkan);
+		if (aCreated)
 		{
-			theApp->mWindow = std::move(aVulkanWindow);
-			theApp->mContext.reset();
-			theApp->mRenderInterface = std::make_unique<RenderInterface>(theApp, RenderBackendKind::Vulkan);
-			if (theApp->InitRenderInterface())
-			{
-				LogInfoLn("Using render backend: {}", theApp->mRenderInterface->GetBackendName());
-				aCreated = true;
-			}
-			else
-			{
-				LogInfoLn("Vulkan renderer could not be initialized; trying the next renderer");
-				theApp->mRenderInterface.reset();
-				theApp->mWindow.reset();
-			}
+			LogInfoLn("Using render backend: {}", theApp->mRenderInterface->GetBackendName());
 		}
 		else
 		{
-			LogInfoLn("Failed to create Vulkan window: {}", SDL_GetError());
-		}
-
-		if (!aCreated && aWanted == RenderBackendKind::Vulkan)
-		{
-			LogErrorLn("Vulkan renderer was requested but could not be initialized");
-			return false;
+			LogInfoLn("Vulkan renderer could not be initialized; trying the next renderer");
+			if (aWanted == RenderBackendKind::Vulkan)
+			{
+				LogErrorLn("Vulkan renderer was requested but could not be initialized");
+				return false;
+			}
 		}
 	}
 #else
@@ -117,118 +124,59 @@ bool Sexy::InitializeRenderPlatform(SexyAppBase* theApp)
 #endif
 
 #ifdef PVZP_HAVE_D3D11
-		if (!aCreated && (aWanted == RenderBackendKind::Direct3D11 || aWanted == RenderBackendKind::Auto))
+	if (!aCreated && (aWanted == RenderBackendKind::Direct3D11 || aWanted == RenderBackendKind::Auto))
+	{
+		aCreated = TryInitializeBackend(theApp, RenderBackendKind::Direct3D11);
+		if (aCreated)
 		{
-			SDL_WindowFlags aWindowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
-				| (!theApp->mIsWindowed ? SDL_WINDOW_FULLSCREEN : 0);
-			SDLWindowPtr aWindow(SDL_CreateWindow(theApp->mTitle.c_str(), theApp->mWidth, theApp->mHeight, aWindowFlags), &SDL_DestroyWindow);
-
-			if (aWindow)
-			{
-				theApp->mWindow = std::move(aWindow);
-				theApp->mContext.reset();
-				theApp->mRenderInterface = std::make_unique<RenderInterface>(theApp, RenderBackendKind::Direct3D11);
-				if (theApp->InitRenderInterface())
-				{
-					LogInfoLn("Using render backend: {}", theApp->mRenderInterface->GetBackendName());
-					aCreated = true;
-				}
-				else
-				{
-					LogInfoLn("Direct3D 11 renderer could not be initialized; trying the next renderer");
-					theApp->mRenderInterface.reset();
-					theApp->mWindow.reset();
-				}
-			}
-			else
-			{
-				LogInfoLn("Failed to create the Direct3D 11 window: {}", SDL_GetError());
-			}
-
-			if (!aCreated && aWanted == RenderBackendKind::Direct3D11)
+			LogInfoLn("Using render backend: {}", theApp->mRenderInterface->GetBackendName());
+		}
+		else
+		{
+			LogInfoLn("Direct3D 11 renderer could not be initialized; trying the next renderer");
+			if (aWanted == RenderBackendKind::Direct3D11)
 			{
 				LogErrorLn("Direct3D 11 renderer was requested but could not be initialized");
 				return false;
 			}
 		}
+	}
 #else
-		if (aWanted == RenderBackendKind::Direct3D11)
-		{
-			LogErrorLn("Direct3D 11 renderer was requested but this build has no Direct3D 11 backend");
-			return false;
-		}
+	if (aWanted == RenderBackendKind::Direct3D11)
+	{
+		LogErrorLn("Direct3D 11 renderer was requested but this build has no Direct3D 11 backend");
+		return false;
+	}
 #endif
 
 	if (!aCreated)
 	{
-		SDL_WindowFlags winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE
-			| SDL_WINDOW_HIGH_PIXEL_DENSITY | (!theApp->mIsWindowed ? SDL_WINDOW_FULLSCREEN : 0);
-
-		// Try OpenGL ES 2.0 first (Linux, most Windows drivers, ANGLE, etc.)
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-
-		SDLWindowPtr window(SDL_CreateWindow(theApp->mTitle.c_str(), theApp->mWidth, theApp->mHeight, winFlags), &SDL_DestroyWindow);
-		SDLGLContextPtr context(nullptr, &SDL_GL_DestroyContext);
-
-		if (window)
-			context.reset(SDL_GL_CreateContext(window.get()));
-
-#if defined(__ANDROID__) || defined(SDL_PLATFORM_IOS)
-		// EGL/EAGL surface may be transiently unavailable on mobile
-		for (int retry = 0; !context && window && retry < 20; retry++)
+		if (!GetPlatform()->CreateWindow(MakeWindowDesc(theApp)))
 		{
-			SDL_Delay(100);
-			SDL_PumpEvents();
-			context.reset(SDL_GL_CreateContext(window.get()));
-		}
-		if (!context)
-		{
-			Sexy::LogErrorLn("Failed to create OpenGL ES context: {}", SDL_GetError());
+			LogErrorLn("Failed to create the OpenGL window");
 			return false;
 		}
-#else
-		// Fallback: desktop GL 2.1 compatibility (macOS, old Windows drivers, etc.)
-		if (!context)
+
+		if (!GetPlatform()->CreateOpenGLContext())
 		{
-			window.reset();
-
-			SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
-			SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-			SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-
-			window.reset(SDL_CreateWindow(theApp->mTitle.c_str(), theApp->mWidth, theApp->mHeight, winFlags));
-
-			if (window)
-				context.reset(SDL_GL_CreateContext(window.get()));
-
-			if (!context)
-			{
-				Sexy::LogErrorLn("Failed to create any OpenGL context: {}", SDL_GetError());
-				return false;
-			}
-
-			SetDesktopGLFallback(true);
+			LogErrorLn("Failed to create the OpenGL context");
+			GetPlatform()->DestroyWindow();
+			return false;
 		}
-#endif
 
-		SDL_GL_SetSwapInterval(1);
-
-		theApp->mWindow = std::move(window);
-		theApp->mContext = std::move(context);
+		// WGL provides a desktop OpenGL compatibility context; EGL/Android uses OpenGL ES.
+		SetDesktopGLFallback(GetPlatform()->GetCapabilities().desktopOpenGLContext);
 		theApp->mRenderInterface = std::make_unique<RenderInterface>(theApp, RenderBackendKind::OpenGL);
 		if (!theApp->InitRenderInterface())
 		{
 			theApp->mRenderInterface.reset();
-			theApp->mContext.reset();
-			theApp->mWindow.reset();
+			GetPlatform()->DestroyOpenGLContext();
+			GetPlatform()->DestroyWindow();
 			return false;
 		}
 		LogInfoLn("Using render backend: {}", theApp->mRenderInterface->GetBackendName());
+		aCreated = true;
 	}
 
-	return true;
+	return aCreated;
 }
-
-#endif // !defined(__SWITCH__) && !defined(__EMSCRIPTEN__)

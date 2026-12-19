@@ -23,7 +23,6 @@
 #include <cstdarg>
 #include <cstdio>
 #include <format>
-#include <SDL3/SDL.h>
 #include "LawnApp.h"
 #include "FileSystem.h"
 #include "Resources.h"
@@ -80,6 +79,7 @@
 #include "widget/Checkbox.h"
 #include "widget/Dialog.h"
 #include "SexyAppFramework/resource.h"
+#include "platform/Platform.h"
 
 bool gIsPartnerBuild = false;
 bool gSlowMo = false;
@@ -309,12 +309,11 @@ void LawnApp::GotFocus()
 
 void LawnApp::LostFocus()
 {
-#if (defined(__ANDROID__) && !defined(__TERMUX__)) || defined(SDL_PLATFORM_IOS)
-	if (!mCheatKeys && CanPauseNow())
+	if (GetPlatform() != nullptr && GetPlatform()->GetCapabilities().pausesOnFocusLost
+		&& !mCheatKeys && CanPauseNow())
 	{
 		DoPauseDialog();
 	}
-#endif
 }
 
 void LawnApp::WriteToRegistry()
@@ -851,22 +850,14 @@ std::string LawnApp::GetFormattedString(std::string_view theComponentId, std::st
 
 	va_list argsCopy;
 	va_copy(argsCopy, args);
-#ifdef _WIN32
-	int required = _vscprintf(aFormat.c_str(), argsCopy);
-#else
-	int required = vsnprintf(nullptr, 0, aFormat.c_str(), argsCopy);
-#endif
+	int required = std::vsnprintf(nullptr, 0, aFormat.c_str(), argsCopy);
 	va_end(argsCopy);
 
 	std::string aResult;
 	if (required > 0)
 	{
 		aResult.resize((size_t)required + 1);
-#ifdef _WIN32
-		_vsnprintf(aResult.data(), (size_t)required + 1, aFormat.c_str(), args);
-#else
-		vsnprintf(aResult.data(), (size_t)required + 1, aFormat.c_str(), args);
-#endif
+		std::vsnprintf(aResult.data(), aResult.size(), aFormat.c_str(), args);
 		aResult.resize((size_t)required);
 	}
 
@@ -1504,9 +1495,9 @@ void LawnApp::CheckForGameEnd()
 
 void LawnApp::UpdatePlayTimeStats()
 {
-	static Uint64 aLastTime = UINT64_MAX;
+	static uint64_t aLastTime = UINT64_MAX;
 
-	Uint64 aTickCount = SDL_GetTicks();
+	uint64_t aTickCount = PlatformGetTicks();
 	int aSession = static_cast<int>((aTickCount - aLastTime) / 1000);
 
 	if (mPlayerInfo && !mPlayerInfo->mHasUsedCheatKeys && !mDebugKeysEnabled && mCheatKeys)
@@ -1825,7 +1816,7 @@ void LawnApp::ButtonDepress(int theId)
 
 		case Dialogs::DIALOG_QUIT:
 			KillDialog(Dialogs::DIALOG_QUIT);
-#if !defined(SDL_PLATFORM_IOS) // iOS apps must not quit or programmatically return to the Home screen.
+#if !defined(__IOS__) // iOS apps must not quit or programmatically return to the Home screen.
 			CloseRequestAsync();
 #endif
 			return;

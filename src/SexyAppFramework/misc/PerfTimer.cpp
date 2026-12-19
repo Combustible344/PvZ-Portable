@@ -25,14 +25,14 @@
 #include "PerfTimer.h"
 #include <format>
 #include <set>
-#include <SDL3/SDL.h>
 #include <cstdint>
+#include "platform/Platform.h"
 
 using namespace Sexy;
 
 inline int QueryCounters(int64_t *lpPerformanceCount)
 {
-	*lpPerformanceCount = static_cast<int64_t>(SDL_GetPerformanceCounter());
+	*lpPerformanceCount = static_cast<int64_t>(PlatformGetPerformanceCounter());
 	return 1;
 }
 
@@ -45,20 +45,20 @@ PerfTimer::PerfTimer()
 
 void PerfTimer::CalcDuration()
 {
-	int64_t anEnd = SDL_GetPerformanceCounter();
-	int64_t aFreq = SDL_GetPerformanceFrequency();
+	int64_t anEnd = PlatformGetPerformanceCounter();
+	int64_t aFreq = PlatformGetPerformanceFrequency();
 	mDuration = ((anEnd-mStart)*1000)/(double)aFreq;
 }
 
 void PerfTimer::Start()
 {
 	mRunning = true;
-	mStart = SDL_GetPerformanceCounter();
+	mStart = PlatformGetPerformanceCounter();
 }
 
 void PerfTimer::SetStartTime(int theTimeMillisecondsAgo)
 {
-	mStart = SDL_GetPerformanceCounter() - static_cast<int64_t>(theTimeMillisecondsAgo) * SDL_GetPerformanceFrequency() / 1000;
+	mStart = PlatformGetPerformanceCounter() - static_cast<int64_t>(theTimeMillisecondsAgo) * PlatformGetPerformanceFrequency() / 1000;
 	mRunning = true;
 }
 
@@ -193,7 +193,7 @@ void SexyPerf::EndPerf()
 
 	gPerfOn = false;
 
-	int64_t aFreq = SDL_GetPerformanceFrequency();
+	int64_t aFreq = PlatformGetPerformanceFrequency();
 
 	gDuration = ((double)(anEndTime - gStartTime - gCollateTime))*1000/aFreq;
 

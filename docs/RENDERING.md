@@ -143,16 +143,18 @@ details in `RenderBackend.h` / `RenderTypes.h`, not gameplay state.
 `GLBackend` is the original OpenGL ES 2.0 renderer with desktop OpenGL 2.1
 compatibility fallback extracted behind `RenderBackend`. It keeps the unified
 GLSL shader, dynamic VBO uploads, tracked blend/uniform/texture state, and FBO
-readback used by `RecoverBits`. It remains compiled on every platform and is the
-active backend on WebAssembly, iOS, Android and Nintendo Switch builds, and on
-desktop when no higher-priority backend is available.
+readback used by `RecoverBits`. It remains the fallback backend on Windows;
+future platform adapters can provide their native OpenGL ES context through
+`PlatformBackend` while reusing the same renderer.
 
 ## Vulkan backend
 
-`VulkanBackend` is a Vulkan 1.0 desktop implementation. It is built when the
-CMake option `PVZP_ENABLE_VULKAN` is on (the default for desktop) and Vulkan
-headers are found. The Vulkan loader is opened with `SDL_Vulkan_LoadLibrary` and
-all entry points are resolved at runtime with `SDL_Vulkan_GetVkGetInstanceProcAddr`;
+`VulkanBackend` is a Vulkan 1.0 implementation for Windows and Android. It is
+built when the CMake option `PVZP_ENABLE_VULKAN` is on (the default) and
+Vulkan headers are found (on Android, from the NDK). The Vulkan loader is
+opened through the platform backend (`vulkan-1.dll` on Windows,
+`libvulkan.so` on Android) and all entry points are resolved at runtime with
+`vkGetInstanceProcAddr`;
 there is no load-time dependency on `vulkan-1.dll` or `libvulkan.so`.
 
 Implementation highlights:
@@ -160,7 +162,8 @@ Implementation highlights:
 - one graphics queue family with present support; a discrete GPU is preferred;
 - FIFO swapchain, requiring only `VK_KHR_swapchain`; UNORM 8-bit R/B swapchain
   formats are preferred so colors stay in the same gamma space as the OpenGL
-  backend;
+  backend; on Android, `VK_KHR_android_surface` is used and the compositor
+  handles display rotation (the swapchain uses an identity pre-transform);
 - one render pass per swapchain and triple-buffered blend pipelines:
   normal alpha, additive, and the mixed premultiplied blend used by particle
   triangles, across triangle-list, triangle-strip and line-strip topology;
@@ -196,7 +199,7 @@ headers/libraries; disable it with `-DPVZP_ENABLE_D3D11=OFF`. CMake defines
 
 Implementation highlights:
 
-- creates an `IDXGISwapChain` from the Win32 `HWND` exposed by SDL, using a
+- creates an `IDXGISwapChain` from the Win32 `HWND` exposed by the platform backend, using a
   `B8G8R8A8_UNORM` back buffer, one buffer, synchronous `Present(1, 0)`, and
   the discard swap effect;
 - accepts devices at feature level 10.0 through 11.0, preferring hardware and
@@ -234,16 +237,14 @@ The CMake option `-DPVZP_ENABLE_VULKAN=OFF` omits the Vulkan backend;
 backend remains available on all platforms. `PVZP_HAVE_VULKAN` and
 `PVZP_HAVE_D3D11` are defined only for backends compiled into the binary.
 
-The default platform window (`platform/default/Window.cpp`) is backend-neutral:
-after `SDL_Init(SDL_INIT_VIDEO)` it only calls
-`InitializeRenderPlatform(this)`. The integration code in
-`graphics/RenderBootstrap.cpp` is the one non-backend module allowed to know
-that Vulkan, Direct3D 11 and OpenGL need different window flags and contexts. In
-`auto` mode it tries a `SDL_WINDOW_VULKAN` window first, then a plain resizable
-window for Direct3D 11 on Windows, then the OpenGL context path. It hands the
-initialized `RenderInterface` back to the app. The Emscripten and Switch window
-implementations explicitly construct `RenderInterface` with
-`RenderBackendKind::OpenGL`.
+The native platform abstraction lives in `platform/PlatformBackend.h` and
+`platform/Platform.cpp`, with the current Windows implementation under
+`platform/win32/`. The backend-neutral window layer
+(`platform/Window.cpp`) calls `InitializeRenderPlatform(this)`; the integration
+code in `graphics/RenderBootstrap.cpp` asks the active platform backend for the
+native window, OpenGL context, Vulkan loader/surface or D3D11 HWND. In `auto`
+mode it tries Vulkan first, then Direct3D 11 on Windows, then OpenGL. It hands
+the initialized `RenderInterface` back to the app.
 
 Backends still need access to the owning platform window, logical 2D size, and
 native swap/present operations; that host access is the unavoidable platform

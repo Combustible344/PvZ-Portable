@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.12...4.0)
 
 project(pvz-portable LANGUAGES C CXX)
 
+if(NOT WIN32 AND NOT ANDROID)
+	message(FATAL_ERROR "The native platform layer currently implements Windows and Android only.")
+endif()
+
 include(CMake/ProjectVersion.cmake)
 
 option(BUILD_STATIC "Statically link dependencies for a standalone exe (Windows MinGW, Linux)" OFF)
@@ -21,6 +25,12 @@ if(BUILD_STATIC)
 		set(BUILD_STATIC OFF)
 	endif()
 endif()
+
+find_path(VORBIS_INCLUDE_DIR vorbis/vorbisfile.h REQUIRED)
+find_library(VORBISFILE_LIBRARY NAMES vorbisfile REQUIRED)
+find_library(VORBIS_LIBRARY NAMES vorbis REQUIRED)
+find_library(OGG_LIBRARY NAMES ogg REQUIRED)
+set(VORBIS_LIBRARIES ${VORBISFILE_LIBRARY} ${VORBIS_LIBRARY} ${OGG_LIBRARY})
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if (CMAKE_GENERATOR MATCHES "Ninja")
@@ -43,6 +53,7 @@ file(GLOB SOURCES CONFIGURE_DEPENDS
 	src/SexyAppFramework/imagelib/*.cpp
 	src/SexyAppFramework/misc/*.cpp
 	src/SexyAppFramework/paklib/*.cpp
+	src/SexyAppFramework/platform/*.cpp
 	src/SexyAppFramework/sound/*.cpp
 	src/SexyAppFramework/widget/*.cpp
 	src/PvzpLib/*.cpp
@@ -50,6 +61,15 @@ file(GLOB SOURCES CONFIGURE_DEPENDS
 	src/Lawn/Widget/*.cpp
 	src/Lawn/System/*.cpp
 )
+list(APPEND SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/audio/SoftwareAudio.cpp)
+if(WIN32)
+	list(APPEND SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/win32/Win32Platform.cpp
+		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/win32/Win32Audio.cpp)
+elseif(ANDROID)
+	list(APPEND SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/android/AndroidPlatform.cpp
+		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/android/AndroidAudio.cpp)
+	list(APPEND SOURCES ${CMAKE_ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c)
+endif()
 
 option(LOW_MEMORY "Enable low memory mode" OFF)
 if(VCPKG_TOOLCHAIN)
@@ -83,32 +103,6 @@ int main() {
 	endif()
 endif()
 
-if(NINTENDO_SWITCH)
-	list(APPEND SOURCES
-		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/switch/Window.cpp
-		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/switch/Input.cpp
-	)
-	list(APPEND PLAT_INCLUDES
-		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/switch
-	)
-elseif(EMSCRIPTEN)
-	list(APPEND SOURCES
-		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/emscripten/Window.cpp
-		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/default/Input.cpp
-	)
-	list(APPEND PLAT_INCLUDES
-		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/emscripten
-	)
-else()
-	list(APPEND SOURCES
-		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/default/Window.cpp
-		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/default/Input.cpp
-	)
-	list(APPEND PLAT_INCLUDES
-		${CMAKE_CURRENT_SOURCE_DIR}/src/SexyAppFramework/platform/default
-	)
-endif()
-
 if(CMAKE_BUILD_TYPE AND CMAKE_BUILD_TYPE MATCHES "^[Dd][Ee][Bb][Uu][Gg]$")
 	set(WIN_CONSOLE_DEFAULT ON)
 	set(PVZ_DEBUG_DEFAULT ON)
@@ -123,13 +117,24 @@ option(DO_FIX_BUGS "Define PVZP_DO_FIX_BUGS macro (Community fixes for original 
 option(PVZP_ENABLE_VULKAN "Build the Vulkan renderer when Vulkan headers are available" ON)
 
 set(PVZP_VULKAN_ENABLED OFF)
-if(PVZP_ENABLE_VULKAN AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND NOT NINTENDO_SWITCH)
-	find_package(Vulkan QUIET)
-	if(NOT Vulkan_FOUND)
-		find_path(PVZP_VULKAN_INCLUDE_DIR vulkan/vulkan.h HINTS ${Vulkan_INCLUDE_DIRS})
-		if(PVZP_VULKAN_INCLUDE_DIR)
+if(PVZP_ENABLE_VULKAN AND NOT EMSCRIPTEN AND NOT IOS AND NOT NINTENDO_SWITCH)
+	if(ANDROID)
+		file(GLOB PVZP_ANDROID_VULKAN_HEADER
+			"${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/*/sysroot/usr/include/vulkan/vulkan.h")
+		if(PVZP_ANDROID_VULKAN_HEADER)
+			list(GET PVZP_ANDROID_VULKAN_HEADER 0 PVZP_ANDROID_VULKAN_FILE)
+			get_filename_component(Vulkan_INCLUDE_DIRS "${PVZP_ANDROID_VULKAN_FILE}" DIRECTORY)
+			get_filename_component(Vulkan_INCLUDE_DIRS "${Vulkan_INCLUDE_DIRS}" DIRECTORY)
 			set(Vulkan_FOUND TRUE)
-			set(Vulkan_INCLUDE_DIRS ${PVZP_VULKAN_INCLUDE_DIR})
+		endif()
+	else()
+		find_package(Vulkan QUIET)
+		if(NOT Vulkan_FOUND)
+			find_path(PVZP_VULKAN_INCLUDE_DIR vulkan/vulkan.h HINTS ${Vulkan_INCLUDE_DIRS})
+			if(PVZP_VULKAN_INCLUDE_DIR)
+				set(Vulkan_FOUND TRUE)
+				set(Vulkan_INCLUDE_DIRS ${PVZP_VULKAN_INCLUDE_DIR})
+			endif()
 		endif()
 	endif()
 	if(Vulkan_FOUND)
@@ -166,26 +171,7 @@ else()
 	find_package(JPEG REQUIRED)
 	find_package(PNG REQUIRED)
 endif()
-if(EMSCRIPTEN AND PVZP_SDL3_MIXER_SOURCE_DIR)
-	include(CMake/EmscriptenSDL3.cmake)
-	add_subdirectory("${PVZP_SDL3_MIXER_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/SDL3_mixer")
-else()
-	find_package(SDL3 3.2.12 CONFIG REQUIRED)
-	find_package(SDL3_mixer CONFIG REQUIRED)
-endif()
-
-set(PVZP_SDL3_TARGET SDL3::SDL3)
-set(PVZP_SDL3_MIXER_TARGET SDL3_mixer::SDL3_mixer)
-if(BUILD_STATIC)
-	if(TARGET SDL3::SDL3-static)
-		set(PVZP_SDL3_TARGET SDL3::SDL3-static)
-	endif()
-	if(TARGET SDL3_mixer::SDL3_mixer-static)
-		set(PVZP_SDL3_MIXER_TARGET SDL3_mixer::SDL3_mixer-static)
-	endif()
-endif()
-
-# Android requires a shared library loaded by SDLActivity; other platforms use an executable.
+# Android uses a shared library; other platforms use an executable.
 if(ANDROID)
 	add_library(pvz-portable SHARED ${SOURCES})
 elseif(IOS)
@@ -197,12 +183,17 @@ endif()
 target_include_directories(pvz-portable PRIVATE
 	${PLAT_INCLUDES}
 	${OPENMPT_INCLUDE_DIR}
+	${VORBIS_INCLUDE_DIR}
 	${Vulkan_INCLUDE_DIRS}
 	${PVZP_D3D11_INCLUDE_DIR}
 	${PROJECT_BINARY_DIR}
 	${PROJECT_SOURCE_DIR}/src
 	${PROJECT_SOURCE_DIR}/src/SexyAppFramework
 )
+if(ANDROID)
+	target_include_directories(pvz-portable PRIVATE ${CMAKE_ANDROID_NDK}/sources/android/native_app_glue)
+	target_link_options(pvz-portable PRIVATE -uANativeActivity_onCreate)
+endif()
 target_compile_definitions(pvz-portable PRIVATE
 	$<$<BOOL:${PVZ_DEBUG}>:PVZP_DEBUG>
 	$<$<BOOL:${DO_FIX_BUGS}>:PVZP_DO_FIX_BUGS>
@@ -221,9 +212,8 @@ if (LOW_MEMORY)
 endif()
 
 target_link_libraries(pvz-portable PRIVATE
-	${PVZP_SDL3_TARGET}
-	${PVZP_SDL3_MIXER_TARGET}
 	${OPENMPT_LIB}
+	${VORBIS_LIBRARIES}
 )
 
 if(EMSCRIPTEN)
@@ -273,7 +263,7 @@ if (WIN32)
 			OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/icon.ico"
 	)
 
-	target_link_libraries(pvz-portable PRIVATE ws2_32 user32 gdi32 winmm imm32 shlwapi)
+	target_link_libraries(pvz-portable PRIVATE ws2_32 user32 gdi32 winmm imm32 shlwapi opengl32)
 	if(PVZP_D3D11_ENABLED)
 		target_link_libraries(pvz-portable PRIVATE ${PVZP_D3D11_LIBRARY} ${PVZP_DXGI_LIBRARY})
 	endif()
@@ -299,7 +289,7 @@ elseif (NINTENDO_SWITCH)
 		ICON ${CMAKE_CURRENT_SOURCE_DIR}/icon-switch.jpg
 	)
 elseif (ANDROID)
-	target_link_libraries(pvz-portable PRIVATE GLESv2 EGL android log)
+	target_link_libraries(pvz-portable PRIVATE GLESv2 EGL android log dl OpenSLES)
 	set_target_properties(pvz-portable PROPERTIES OUTPUT_NAME "main")
 elseif (IOS)
 	target_link_libraries(pvz-portable PRIVATE

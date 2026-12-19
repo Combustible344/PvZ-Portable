@@ -22,10 +22,9 @@
 #define GLAD_GLES2_IMPLEMENTATION
 #include "graphics/backends/opengl/GLPlatform.h"
 
-#include <SDL3/SDL.h>
-
 #include "graphics/backends/opengl/GLBackend.h"
 #include "graphics/RenderTypes.h"
+#include "platform/Platform.h"
 #include "SexyAppBase.h"
 #include "misc/Log.h"
 
@@ -532,7 +531,8 @@ void GLBackend::Present()
 #ifdef __SWITCH__
 	eglSwapBuffers(mApp->mWindow, mApp->mSurface);
 #else
-	SDL_GL_SwapWindow(mApp->mWindow.get());
+	if (GetPlatform() != nullptr)
+		GetPlatform()->SwapOpenGLBuffers();
 #endif
 #ifndef __EMSCRIPTEN__
 	// Clear back buffer after swap (content undefined)

@@ -34,6 +34,7 @@
 #include "graphics/Font.h"
 #include "graphics/Graphics.h"
 #include "graphics/Image.h"
+#include "platform/Platform.h"
 
 using namespace Sexy;
 
@@ -424,7 +425,7 @@ int Dialog::WaitForResult(bool autoKill)
 			break;
 
 		// While still waiting, complete pending stages in one rAF to avoid FPS drops and input lag.
-		const uint32_t aStartTick = static_cast<uint32_t>(SDL_GetTicks());
+		const uint32_t aStartTick = static_cast<uint32_t>(PlatformGetTicks());
 		while (isWaitingForResult() &&
 			(gSexyAppBase->mUpdateAppState != UPDATESTATE_PROCESS_DONE || gSexyAppBase->mHasPendingDraw))
 		{

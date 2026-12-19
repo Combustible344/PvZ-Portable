@@ -19,49 +19,35 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include <SDL3/SDL.h>
-
 #include "SexyAppBase.h"
 #include "graphics/RenderBootstrap.h"
 #include "graphics/RenderInterface.h"
 #include "graphics/RenderImage.h"
 #include "widget/WidgetManager.h"
 #include "misc/Log.h"
+#include "platform/Platform.h"
 
 using namespace Sexy;
 
 bool SexyAppBase::IsFullscreen() const
 {
-	return mWindow && (SDL_GetWindowFlags(mWindow.get()) & SDL_WINDOW_FULLSCREEN) != 0;
+	return GetPlatform() != nullptr && GetPlatform()->IsWindowFullscreen();
 }
 
 void SexyAppBase::SetFullscreen(bool theFullscreen)
 {
-	if (mWindow)
-		SDL_SetWindowFullscreen(mWindow.get(), theFullscreen);
+	if (GetPlatform() != nullptr)
+		GetPlatform()->SetWindowFullscreen(theFullscreen);
 }
 
 void SexyAppBase::MakeWindow()
 {
-	if (mWindow)
+	if (GetPlatform() != nullptr && GetPlatform()->HasWindow())
 	{
 		SetFullscreen(!mIsWindowed);
 	}
 	else
 	{
-		// For Wayland's icon support on the game window
-		SDL_SetHint(SDL_HINT_APP_ID, "io.github.wszqkzqk.pvz-portable");
-
-#if (defined(__ANDROID__) && !defined(__TERMUX__)) || defined(SDL_PLATFORM_IOS)
-		SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
-#endif
-
-		if (!SDL_Init(SDL_INIT_VIDEO))
-		{
-			Sexy::LogErrorLn("Failed to initialize SDL video: {}", SDL_GetError());
-			return;
-		}
-
 		if (!InitializeRenderPlatform(this))
 		{
 			LogErrorLn("Failed to initialize the rendering window");
@@ -73,7 +59,7 @@ void SexyAppBase::MakeWindow()
 		return;
 
 	bool isActive = mActive;
-	mActive = !!(SDL_GetWindowFlags(mWindow.get()) & SDL_WINDOW_INPUT_FOCUS);
+	mActive = GetPlatform() != nullptr && GetPlatform()->IsWindowFocused();
 
 	mPhysMinimized = false;
 	if (mMinimized)

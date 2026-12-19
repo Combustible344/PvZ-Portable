@@ -22,8 +22,7 @@
 #include "LawnApp.h"
 #include "Resources.h"
 #include "PvzpLib/PvzpStringFile.h"
-#include <SDL3/SDL.h>
-#include <SDL3/SDL_main.h>
+#include "platform/Platform.h"
 using namespace Sexy;
 
 #ifdef __SWITCH__
@@ -34,7 +33,12 @@ using namespace Sexy;
 #include <emscripten.h>
 #endif
 
-int main(int argc, char** argv)
+#ifdef __ANDROID__
+#include <android_native_app_glue.h>
+#include "platform/android/AndroidPlatform.h"
+#endif
+
+static int RunPvzGame(int argc, char** argv)
 {
 #ifdef __SWITCH__
 	consoleDebugInit(debugDevice_SVC);
@@ -42,6 +46,8 @@ int main(int argc, char** argv)
 
 	PvzpStringListSetColors(gLawnStringFormats, gLawnStringFormatCount);
 	gExtractResourcesByName = Sexy::ExtractResourcesByName;
+	if (!Sexy::InitializePlatform())
+		return 1;
 	gLawnApp = new LawnApp();
 	gLawnApp->SetArgs(argc, argv);
 	gLawnApp->Init();
@@ -50,8 +56,27 @@ int main(int argc, char** argv)
 	gLawnApp->Shutdown();
 	delete gLawnApp;
 	gLawnApp = nullptr;
-	SDL_Quit();
+	Sexy::ShutdownPlatform();
 #endif
 
 	return 0;
-};
+}
+
+#ifdef __ANDROID__
+
+void android_main(struct android_app* state)
+{
+	Sexy::SetAndroidApp(state);
+	RunPvzGame(0, nullptr);
+	if (state != nullptr && state->activity != nullptr)
+		ANativeActivity_finish(state->activity);
+}
+
+#else
+
+int main(int argc, char** argv)
+{
+	return RunPvzGame(argc, argv);
+}
+
+#endif

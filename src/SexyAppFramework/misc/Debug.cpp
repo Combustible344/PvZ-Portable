@@ -31,7 +31,7 @@
 #include <mutex>
 
 #include <time.h>
-#include <SDL3/SDL.h>
+#include <cstdio>
 
 #include "memmgr.h"
 
@@ -73,7 +73,7 @@ void SexyMemAddTrack(void *addr,  int asize,  const char* fname, int lnum)
 	gShowLeaks = true;
 
 	SEXY_ALLOC_INFO &info = gSexyAllocMap[addr];
-	SDL_strlcpy(info.file, fname, sizeof(info.file));
+	std::snprintf(info.file, sizeof(info.file), "%s", fname);
 	info.line = lnum;
 	info.size = asize;
 };

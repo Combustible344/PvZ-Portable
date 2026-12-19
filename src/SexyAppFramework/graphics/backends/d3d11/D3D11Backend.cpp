@@ -27,12 +27,11 @@
 #include <d3dcompiler.h>
 #include <dxgi.h>
 
-#include <SDL3/SDL.h>
-
 #include "graphics/backends/d3d11/D3D11Backend.h"
 #include "graphics/RenderTypes.h"
 #include "SexyAppBase.h"
 #include "misc/Log.h"
+#include "platform/Platform.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -222,8 +221,8 @@ bool GetWindowPixelSize(SexyAppBase* theApp, int& theWidth, int& theHeight)
 	if (theApp == nullptr)
 		return false;
 
-	if (theApp->mWindow != nullptr)
-		SDL_GetWindowSizeInPixels(theApp->mWindow.get(), &theWidth, &theHeight);
+	if (GetPlatform() != nullptr)
+		GetPlatform()->GetDrawableSize(theWidth, theHeight);
 	if (theWidth <= 0 || theHeight <= 0)
 	{
 		theWidth = theApp->mWidth;
@@ -486,17 +485,16 @@ bool D3D11Backend::Init()
 	Impl& s = *mImpl;
 	if (s.initialized)
 		return true;
-	if (mApp == nullptr || mApp->mWindow == nullptr)
+	if (mApp == nullptr || GetPlatform() == nullptr || !GetPlatform()->HasWindow())
 	{
-		LogErrorLn("D3D11: no SDL window available");
+		LogErrorLn("D3D11: no platform window available");
 		return false;
 	}
 
-	SDL_PropertiesID aProperties = SDL_GetWindowProperties(mApp->mWindow.get());
-	HWND aHwnd = static_cast<HWND>(SDL_GetPointerProperty(aProperties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+	HWND aHwnd = static_cast<HWND>(GetPlatform()->GetNativeWindowHandle());
 	if (aHwnd == nullptr)
 	{
-		LogErrorLn("D3D11: SDL window has no Win32 HWND");
+		LogErrorLn("D3D11: platform window has no Win32 HWND");
 		return false;
 	}
 

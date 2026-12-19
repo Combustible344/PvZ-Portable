@@ -29,7 +29,7 @@
 namespace Sexy
 {
 
-// Vulkan 1.0 desktop backend. The Vulkan loader is opened through SDL at
+// Vulkan 1.0 desktop backend. The Vulkan loader is opened through the platform layer at
 // runtime and every Vulkan entry point is resolved dynamically, so platforms
 // or machines without a Vulkan driver can fall back to OpenGL without a
 // load-time dependency on vulkan-1.dll / libvulkan.so.
@@ -44,6 +44,7 @@ public:
 
 	bool Init() override;
 	void Shutdown() override;
+	bool RecreateSurface() override;
 
 	const char* GetName() const override;
 	RenderBackendCapabilities GetCapabilities() const override;

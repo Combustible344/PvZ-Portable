@@ -26,7 +26,6 @@
 #define PVZP_SEXYAPPFRAMEWORK_SEXYAPPBASE_H
 
 #include "Common.h"
-#include <SDL3/SDL.h>
 #include "misc/Rect.h"
 #include "graphics/Color.h"
 #include "widget/ButtonListener.h"
@@ -81,8 +80,6 @@ typedef std::map<std::string, bool, std::less<>> StringBoolMap;
 typedef std::map<std::string, int, std::less<>> StringIntMap;
 typedef std::map<std::string, double, std::less<>> StringDoubleMap;
 typedef std::map<std::string, std::vector<std::string>, std::less<>> StringStringVectorMap;
-using SDLWindowPtr = std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)>;
-using SDLGLContextPtr = std::unique_ptr<std::remove_pointer_t<SDL_GLContext>, decltype(&SDL_GL_DestroyContext)>;
 
 enum
 {
@@ -135,15 +132,6 @@ enum
 class SexyAppBase : public ButtonListener, public DialogListener
 {
 public:
-#ifdef __SWITCH__
-	void*					mWindow = nullptr;
-	void*					mContext = nullptr;
-#else
-	SDLWindowPtr			mWindow{nullptr, &SDL_DestroyWindow};
-	SDLGLContextPtr			mContext{nullptr, &SDL_GL_DestroyContext};
-#endif
-	void*					mSurface = nullptr; // for EGL
-
 	uint32_t				mRandSeed;
 
 	std::string				mCompanyName;
@@ -240,8 +228,8 @@ public:
 	uint32_t				mNextDrawTick;
 
 	int						mCursorNum;
-	SDL_Cursor*				mSysCursors[NUM_CURSORS];
-	SDL_Cursor*				mCustomCursor;
+	void*					mSysCursors[NUM_CURSORS];
+	void*					mCustomCursor;
 	Image*					mCustomCursorImage;
 	int						mCustomCursorImageNum;
 	std::atomic<_Font*>		mDefaultFont = nullptr; // app-injected fallback for widgets without an explicit font

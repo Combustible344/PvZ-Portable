@@ -64,6 +64,10 @@ public:
 	// partially failed Init().
 	virtual bool Init() = 0;
 	virtual void Shutdown() = 0;
+	// Called when the native window surface was recreated (for example after
+	// an Android activity returned from the background). Backends that keep
+	// window-bound objects must rebuild them here; device resources survive.
+	virtual bool RecreateSurface() { return true; }
 
 	virtual const char* GetName() const = 0;
 	virtual RenderBackendCapabilities GetCapabilities() const = 0;

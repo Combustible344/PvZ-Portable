@@ -44,8 +44,6 @@
 #include <format>
 #include "FileSystem.h"
 
-#include <SDL3/SDL.h>
-
 #ifdef __SWITCH__
 #include <switch.h>
 #include <locale>
@@ -66,20 +64,21 @@
 #include "graphics/MemoryImage.h"
 #include "widget/Dialog.h"
 #include "imagelib/ImageLib.h"
-#include "sound/SDLSoundManager.h"
-#include "sound/SDLSoundInstance.h"
+#include "sound/SoundManager.h"
+#include "sound/SoundInstance.h"
 #include "misc/Rect.h"
 #include "misc/PropertiesParser.h"
 #include "misc/PerfTimer.h"
 #include "misc/MTRand.h"
 #include "misc/ResourceManager.h"
-#include "sound/SDLMusicInterface.h"
+#include "sound/MusicInterface.h"
 #include <mutex>
 #include "misc/Debug.h"
 #include "paklib/PakInterface.h"
 #include "sound/DummyMusicInterface.h"
 #include "misc/RegEmu.h"
 #include "graphics/Graphics.h"
+#include "platform/Platform.h"
 
 using namespace Sexy;
 
@@ -94,62 +93,6 @@ static bool gScreenSaverActive = false;
 #ifndef SPI_GETSCREENSAVERRUNNING
 #define SPI_GETSCREENSAVERRUNNING 114
 #endif
-
-static SDL_SystemCursor CursorNumToSystemCursor(int theCursorNum)
-{
-	switch (theCursorNum)
-	{
-		case CURSOR_HAND:
-			return SDL_SYSTEM_CURSOR_POINTER;
-		case CURSOR_TEXT:
-			return SDL_SYSTEM_CURSOR_TEXT;
-		case CURSOR_CIRCLE_SLASH:
-			return SDL_SYSTEM_CURSOR_NOT_ALLOWED;
-		case CURSOR_SIZEALL:
-			return SDL_SYSTEM_CURSOR_MOVE;
-		case CURSOR_SIZENESW:
-			return SDL_SYSTEM_CURSOR_NESW_RESIZE;
-		case CURSOR_SIZENS:
-			return SDL_SYSTEM_CURSOR_NS_RESIZE;
-		case CURSOR_SIZENWSE:
-			return SDL_SYSTEM_CURSOR_NWSE_RESIZE;
-		case CURSOR_SIZEWE:
-			return SDL_SYSTEM_CURSOR_EW_RESIZE;
-		case CURSOR_WAIT:
-			return SDL_SYSTEM_CURSOR_WAIT;
-		case CURSOR_DRAGGING:
-		case CURSOR_POINTER:
-		case CURSOR_NONE:
-		case CURSOR_CUSTOM:
-		default:
-			return SDL_SYSTEM_CURSOR_DEFAULT;
-	}
-}
-
-static SDL_Cursor* CreateCursorFromMemoryImage(MemoryImage* theImage)
-{
-	if (theImage == nullptr)
-		return nullptr;
-
-	const int aWidth = theImage->GetWidth();
-	const int aHeight = theImage->GetHeight();
-	uint32_t* aBits = theImage->GetBits();
-	if (aBits == nullptr || aWidth <= 0 || aHeight <= 0)
-		return nullptr;
-
-	SDL_Surface* aSurface = SDL_CreateSurfaceFrom(
-		aWidth,
-		aHeight,
-		SDL_PIXELFORMAT_BGRA32,
-		aBits,
-		aWidth * static_cast<int>(sizeof(uint32_t)));
-	if (aSurface == nullptr)
-		return nullptr;
-
-	SDL_Cursor* aCursor = SDL_CreateColorCursor(aSurface, 0, 0);
-	SDL_DestroySurface(aSurface);
-	return aCursor;
-}
 
 #ifdef __EMSCRIPTEN__
 static void EmscriptenDeferredDoExit(void* arg)
@@ -174,29 +117,13 @@ SexyAppBase::SexyAppBase()
 
 #ifdef __SWITCH__
 	mResourceDir = "sdmc:/switch/PvZPortable/";
-#elif defined(__ANDROID__) && !defined(__TERMUX__)
-	const char* aExtPath = SDL_GetAndroidExternalStoragePath();
-	if (aExtPath)
-	{
-		mResourceDir = std::string(aExtPath) + "/";
-	}
-	else
-	{
-		mResourceDir = "";
-	}
-#elif defined(SDL_PLATFORM_IOS)
-	// iOS: use Documents directory (visible in Files app via UIFileSharingEnabled)
-	const char* aDocuments = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
-	mResourceDir = aDocuments != nullptr ? aDocuments : "";
-#elif defined(__EMSCRIPTEN__)
-	mResourceDir = "/";
 #else
-	const char* aBasePath = SDL_GetBasePath();
-	mResourceDir = aBasePath != nullptr ? aBasePath : "";
+	if (GetPlatform() != nullptr)
+		mResourceDir = GetPlatform()->GetBasePath();
 #endif
 
 	mFullScreenPageFlip = true; // should we page flip in fullscreen?
-	mTimeLoaded = static_cast<uint32_t>(SDL_GetTicks());
+	mTimeLoaded = static_cast<uint32_t>(PlatformGetTicks());
 	mSEHOccured = false;
 	mProdName = "Product";
 	mTitle = "SexyApp";
@@ -205,11 +132,7 @@ SexyAppBase::SexyAppBase()
 	mWidth = 640;
 	mHeight = 480;
 	mFullscreenBits = 16;
-#if defined(SDL_PLATFORM_IOS) || (defined(__ANDROID__) && !defined(__TERMUX__)) || defined(__SWITCH__)
-	mIsWindowed = false;
-#else
-	mIsWindowed = true;
-#endif
+	mIsWindowed = GetPlatform() != nullptr && GetPlatform()->GetCapabilities().windowedModeSupported;
 	mFullScreenWindow = false;
 	mPreferredX = -1;
 	mPreferredY = -1;
@@ -248,14 +171,10 @@ SexyAppBase::SexyAppBase()
 	mCursorThreadRunning = false;
 	mNumLoadingThreadTasks = 0;
 	mCompletedLoadingThreadTasks = 0;
-	mLastDrawTick = static_cast<uint32_t>(SDL_GetTicks());
-	mNextDrawTick = static_cast<uint32_t>(SDL_GetTicks());
+	mLastDrawTick = static_cast<uint32_t>(PlatformGetTicks());
+	mNextDrawTick = static_cast<uint32_t>(PlatformGetTicks());
 	mSysCursor = true;
-#if defined(SDL_PLATFORM_IOS) || (defined(__ANDROID__) && !defined(__TERMUX__)) || defined(__SWITCH__)
-	mForceFullscreen = true;
-#else
-	mForceFullscreen = false;
-#endif
+	mForceFullscreen = GetPlatform() == nullptr || !GetPlatform()->GetCapabilities().windowedModeSupported;
 	mForceWindowed = false;
 	mHasFocus = true;
 	mCustomCursorsEnabled = false;
@@ -392,7 +311,7 @@ SexyAppBase::~SexyAppBase()
 	{
 		if (mSysCursors[aCursorIdx] != nullptr)
 		{
-			SDL_DestroyCursor(mSysCursors[aCursorIdx]);
+			GetPlatform()->DestroyCursor(mSysCursors[aCursorIdx]);
 			mSysCursors[aCursorIdx] = nullptr;
 		}
 	}
@@ -404,7 +323,7 @@ SexyAppBase::~SexyAppBase()
 
 void SexyAppBase::ClearUpdateBacklog(bool relaxForASecond)
 {
-	mLastTimeCheck = static_cast<uint32_t>(SDL_GetTicks());
+	mLastTimeCheck = static_cast<uint32_t>(PlatformGetTicks());
 	mUpdateFTimeAcc = 0.0;
 
 	if (relaxForASecond)
@@ -505,11 +424,11 @@ bool SexyAppBase::ReadDemoBuffer(std::string &theError)
 void SexyAppBase::UpdateDemoWindowTitle()
 {
 #ifndef __SWITCH__
-	if (!mWindow)
+	if (GetPlatform() == nullptr || !GetPlatform()->HasWindow())
 		return;
 
 	const std::string aState = mDemoPlayPaused ? "Paused" : (mDemoPlaySpeed > 0.0 ? std::format("{:g}x", mDemoPlaySpeed) : "Max");
-	SDL_SetWindowTitle(mWindow.get(), std::format("{}: Replay [{}]", mTitle, aState).c_str());
+	GetPlatform()->SetWindowTitle(std::format("{}: Replay [{}]", mTitle, aState));
 #endif
 }
 
@@ -520,7 +439,7 @@ void SexyAppBase::SetDemoPlaySpeed(double theSpeed)
 	{
 		mUpdateMultiplier = theSpeed > 0.0 ? theSpeed : 1.0;
 		mUpdateFTimeAcc = 0.0;
-		mLastTimeCheck = static_cast<uint32_t>(SDL_GetTicks());
+		mLastTimeCheck = static_cast<uint32_t>(PlatformGetTicks());
 		UpdateDemoWindowTitle();
 #ifdef __EMSCRIPTEN__
 		EM_ASM({ if (Module.onDemoSpeedChange) Module.onDemoSpeedChange($0); }, theSpeed);
@@ -536,20 +455,10 @@ void SexyAppBase::SetDemoPlayPaused(bool thePaused)
 	mDemoPlayPaused = thePaused;
 	mDemoStepCountdown = 0;
 	mUpdateFTimeAcc = 0.0;
-	mLastTimeCheck = static_cast<uint32_t>(SDL_GetTicks());
+	mLastTimeCheck = static_cast<uint32_t>(PlatformGetTicks());
 	mHasPendingDraw = true;
-	if (MIX_Mixer* aMixer = mSoundManager ? static_cast<SDLSoundManager*>(mSoundManager.get())->GetMixer() : nullptr)
-	{
-		const auto aDevice = static_cast<SDL_AudioDeviceID>(
-			SDL_GetNumberProperty(MIX_GetMixerProperties(aMixer), MIX_PROP_MIXER_DEVICE_NUMBER, 0));
-		if (aDevice)
-		{
-			if (thePaused)
-				SDL_PauseAudioDevice(aDevice);
-			else
-				SDL_ResumeAudioDevice(aDevice);
-		}
-	}
+	if (GetPlatform() != nullptr)
+		GetPlatform()->SetAudioPaused(thePaused);
 	UpdateDemoWindowTitle();
 #ifdef __EMSCRIPTEN__
 	EM_ASM({ if (Module.onDemoPauseChange) Module.onDemoPauseChange($0); }, thePaused ? 1 : 0);
@@ -807,7 +716,7 @@ bool SexyAppBase::OpenURL(const std::string& theURL, bool shutdownOnOpen)
 		mShutdownOnURLOpen = shutdownOnOpen;
 		mIsOpeningURL = true;
 		mOpeningURL = theURL;
-		mOpeningURLTime = static_cast<uint32_t>(SDL_GetTicks());
+		mOpeningURLTime = static_cast<uint32_t>(PlatformGetTicks());
 	}
 
 	return true;
@@ -1099,9 +1008,8 @@ void SexyAppBase::ReadFromRegistry()
 	// The read must happen on every platform to keep the demo command stream in sync
 	if (RegistryReadInteger("ScreenMode", &anInt))
 	{
-#if !defined(SDL_PLATFORM_IOS) && (!defined(__ANDROID__) || defined(__TERMUX__)) && !defined(__SWITCH__) && !defined(__EMSCRIPTEN__)
-		mIsWindowed = anInt == 0;
-#endif
+		if (GetPlatform() != nullptr && GetPlatform()->GetCapabilities().windowedModeSupported)
+			mIsWindowed = anInt == 0;
 	}
 
 	RegistryReadInteger("PreferredX", &mPreferredX);
@@ -1304,7 +1212,7 @@ void SexyAppBase::EmscriptenNotifyExit()
 {
 	mMusicInterface.reset();
 	mSoundManager.reset();
-	SDL_Quit();
+	ShutdownPlatform();
 	EM_ASM({ if (Module.onGameExit) Module.onGameExit(); });
 }
 #endif
@@ -1324,7 +1232,7 @@ void SexyAppBase::DoExit([[maybe_unused]] int theCode)
 		Shutdown();
 		EmscriptenNotifyExit();
 	}
-#elif (defined(__ANDROID__) && !defined(__TERMUX__)) || defined(SDL_PLATFORM_IOS)
+#elif (defined(__ANDROID__) && !defined(__TERMUX__)) || defined(__IOS__)
 	Shutdown();
 #else
 	exit(theCode);
@@ -1417,7 +1325,7 @@ bool SexyAppBase::DrawDirtyStuff()
 		return false;
 	}
 
-	uint32_t aStartTime = static_cast<uint32_t>(SDL_GetTicks());
+	uint32_t aStartTime = static_cast<uint32_t>(PlatformGetTicks());
 
 	if (gScreenSaverActive)
 	{
@@ -1434,11 +1342,11 @@ bool SexyAppBase::DrawDirtyStuff()
 	{
 		mDrawCount++;
 
-		uint32_t aMidTime = static_cast<uint32_t>(SDL_GetTicks());
+		uint32_t aMidTime = static_cast<uint32_t>(PlatformGetTicks());
 
 		mDrawTime += aMidTime - aStartTime;
 
-		uint32_t aPreScreenBltTime = static_cast<uint32_t>(SDL_GetTicks());
+		uint32_t aPreScreenBltTime = static_cast<uint32_t>(PlatformGetTicks());
 		mLastDrawTick = aPreScreenBltTime;
 
 		if (drewScreen)
@@ -1446,7 +1354,7 @@ bool SexyAppBase::DrawDirtyStuff()
 
 		UpdateFTimeAcc();
 
-		uint32_t aEndTime = static_cast<uint32_t>(SDL_GetTicks());
+		uint32_t aEndTime = static_cast<uint32_t>(PlatformGetTicks());
 
 		mScreenBltTime = aEndTime - aPreScreenBltTime;
 
@@ -1531,7 +1439,7 @@ void SexyAppBase::Popup(const std::string& theString)
 		EM_ASM({ if (Module.onGameError) Module.onGameError(UTF8ToString($0)); }, theString.c_str());
 #else
 		if (std::this_thread::get_id() == mPrimaryThreadId)
-			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "FATAL ERROR", theString.c_str(), nullptr);
+			GetPlatform()->ShowMessageBox("FATAL ERROR", theString);
 #endif
 	}
 
@@ -1896,7 +1804,7 @@ void SexyAppBase::LoadingThreadProcStub(SexyAppBase *theArg)
 
 	aSexyApp->LoadingThreadProc();
 
-	Sexy::LogInfoLn("Resource Loading Time: {}", (SDL_GetTicks() - aSexyApp->mTimeLoaded));
+	Sexy::LogInfoLn("Resource Loading Time: {}", (PlatformGetTicks() - aSexyApp->mTimeLoaded));
 
 	aSexyApp->mLoadingThreadCompleted = true;
 }
@@ -1930,10 +1838,8 @@ void SexyAppBase::StartCursorThread()
 
 void SexyAppBase::SwitchScreenMode(bool wantWindowed, bool force)
 {
-#if defined(SDL_PLATFORM_IOS) || (defined(__ANDROID__) && !defined(__TERMUX__)) || defined(__SWITCH__)
-	// Mobile/console platforms are always fullscreen; skip mode switching entirely.
-	return;
-#endif
+	if (GetPlatform() != nullptr && !GetPlatform()->GetCapabilities().windowedModeSupported)
+		return;
 
 	if (mForceFullscreen)
 		wantWindowed = false;
@@ -1968,7 +1874,7 @@ void SexyAppBase::SwitchScreenMode(bool wantWindowed, bool force)
 	{
 	}
 
-	mLastTime = static_cast<uint32_t>(SDL_GetTicks());
+	mLastTime = static_cast<uint32_t>(PlatformGetTicks());
 }
 
 void SexyAppBase::SwitchScreenMode()
@@ -1991,7 +1897,7 @@ void SexyAppBase::ResetCustomCursorCache()
 {
 	if (mCustomCursor != nullptr)
 	{
-		SDL_DestroyCursor(mCustomCursor);
+		GetPlatform()->DestroyCursor(mCustomCursor);
 		mCustomCursor = nullptr;
 	}
 
@@ -2007,11 +1913,11 @@ void SexyAppBase::EnforceCursor()
 
 	if (aCursorNum == CURSOR_NONE)
 	{
-		SDL_HideCursor();
+		GetPlatform()->SetCursorVisible(false);
 		return;
 	}
 
-	SDL_Cursor* aCursor = nullptr;
+	void* aCursor = nullptr;
 
 	if (mCustomCursorsEnabled && mCursorImages[aCursorNum] != nullptr)
 	{
@@ -2025,7 +1931,12 @@ void SexyAppBase::EnforceCursor()
 			}
 			else
 			{
-				SDL_Cursor* aNewCursor = CreateCursorFromMemoryImage(aMemoryImage);
+				const int aWidth = aMemoryImage->GetWidth();
+				const int aHeight = aMemoryImage->GetHeight();
+				const uint32_t* aBits = aMemoryImage->GetBits();
+				void* aNewCursor = (aBits != nullptr && aWidth > 0 && aHeight > 0)
+					? GetPlatform()->CreateCursorFromPixels(aBits, aWidth, aHeight)
+					: nullptr;
 				if (aNewCursor != nullptr)
 				{
 					ResetCustomCursorCache();
@@ -2041,19 +1952,17 @@ void SexyAppBase::EnforceCursor()
 
 	if (aCursor == nullptr)
 	{
-		SDL_Cursor*& aCachedCursor = mSysCursors[aCursorNum];
+		void*& aCachedCursor = mSysCursors[aCursorNum];
 		if (aCachedCursor == nullptr)
-			aCachedCursor = SDL_CreateSystemCursor(CursorNumToSystemCursor(aCursorNum));
+			aCachedCursor = GetPlatform()->CreateSystemCursor(aCursorNum);
 
 		aCursor = aCachedCursor;
-		if (aCursor == nullptr)
-			aCursor = SDL_GetDefaultCursor();
 	}
 
 	if (aCursor != nullptr)
-		SDL_SetCursor(aCursor);
+		GetPlatform()->SetCursor(aCursor);
 
-	SDL_ShowCursor();
+	GetPlatform()->SetCursorVisible(true);
 }
 
 void SexyAppBase::ProcessSafeDeleteList()
@@ -2072,7 +1981,7 @@ void SexyAppBase::ProcessSafeDeleteList()
 
 void SexyAppBase::UpdateFTimeAcc()
 {
-	uint32_t aCurTime = static_cast<uint32_t>(SDL_GetTicks());
+	uint32_t aCurTime = static_cast<uint32_t>(PlatformGetTicks());
 
 	if (mLastTimeCheck != 0)
 	{
@@ -2097,7 +2006,7 @@ bool SexyAppBase::Process(bool allowSleep)
 	if (mPlayingDemoBuffer && mDemoPlayPaused && !aSteppingDemo && mUpdateAppState != UPDATESTATE_PROCESS_2)
 	{
 		mUpdateAppState = UPDATESTATE_PROCESS_DONE;
-		mLastTimeCheck = static_cast<uint32_t>(SDL_GetTicks());
+		mLastTimeCheck = static_cast<uint32_t>(PlatformGetTicks());
 		mUpdateFTimeAcc = 0.0;
 		if (mHasPendingDraw)
 		{
@@ -2106,7 +2015,7 @@ bool SexyAppBase::Process(bool allowSleep)
 		}
 #ifndef __EMSCRIPTEN__
 		else
-			SDL_DelayNS(static_cast<Uint64>(mFrameTime) * 1000000ULL);
+			PlatformSleepNs(static_cast<uint64_t>(mFrameTime) * 1000000ULL);
 #endif
 		return true;
 	}
@@ -2115,7 +2024,7 @@ bool SexyAppBase::Process(bool allowSleep)
 
 	if (mUpdateMultiplier > 0)
 	{
-		uint32_t aStartTime = static_cast<uint32_t>(SDL_GetTicks());
+		uint32_t aStartTime = static_cast<uint32_t>(PlatformGetTicks());
 
 		int aCumSleepTime = 0;
 
@@ -2147,7 +2056,7 @@ bool SexyAppBase::Process(bool allowSleep)
 						if (!allowSleep)
 							return false;
 #ifndef __EMSCRIPTEN__
-						SDL_DelayNS(static_cast<Uint64>(mFrameTime) * 1000000ULL);
+						PlatformSleepNs(static_cast<uint64_t>(mFrameTime) * 1000000ULL);
 						aCumSleepTime += mFrameTime;
 #endif
 					}
@@ -2198,7 +2107,7 @@ bool SexyAppBase::Process(bool allowSleep)
 					++mSleepCount;
 
 #ifndef __EMSCRIPTEN__
-					SDL_DelayNS(static_cast<Uint64>(aTimeToNextFrame) * 1000000ULL);
+					PlatformSleepNs(static_cast<uint64_t>(aTimeToNextFrame) * 1000000ULL);
 #endif
 
 					aCumSleepTime += aTimeToNextFrame;
@@ -2211,7 +2120,7 @@ bool SexyAppBase::Process(bool allowSleep)
 			// This is to make sure that the title screen doesn't take up any more than
 			// 1/3 of the processor time
 
-			uint32_t anEndTime = static_cast<uint32_t>(SDL_GetTicks());
+			uint32_t anEndTime = static_cast<uint32_t>(PlatformGetTicks());
 			int anElapsedTime = (anEndTime - aStartTime) - aCumSleepTime;
 			int aLoadingYieldSleepTime = std::min(250, (anElapsedTime * 2) - aCumSleepTime);
 
@@ -2221,7 +2130,7 @@ bool SexyAppBase::Process(bool allowSleep)
 					return false;
 
 #ifndef __EMSCRIPTEN__
-				SDL_DelayNS(static_cast<Uint64>(aLoadingYieldSleepTime) * 1000000ULL);
+				PlatformSleepNs(static_cast<uint64_t>(aLoadingYieldSleepTime) * 1000000ULL);
 #endif
 			}
 		}
@@ -2236,7 +2145,7 @@ bool SexyAppBase::ShouldYieldWebFrame(uint32_t theStartTick) const
 {
 	// Bound per-rAF demo catch-up work so uncapped playback doesn't block the browser main thread
 	return mPlayingDemoBuffer &&
-		static_cast<uint32_t>(SDL_GetTicks()) - theStartTick >= static_cast<uint32_t>(mFrameTime);
+		static_cast<uint32_t>(PlatformGetTicks()) - theStartTick >= static_cast<uint32_t>(mFrameTime);
 }
 
 void SexyAppBase::EmscriptenMainLoopCallback()
@@ -2264,7 +2173,7 @@ void SexyAppBase::EmscriptenMainLoopCallback()
 		return;
 
 	// Prevent web FPS drop and input lag: complete all pending stages and process all events in one rAF.
-	const uint32_t aStartTick = static_cast<uint32_t>(SDL_GetTicks());
+	const uint32_t aStartTick = static_cast<uint32_t>(PlatformGetTicks());
 	while (app->mUpdateAppState != UPDATESTATE_PROCESS_DONE || app->mHasPendingDraw)
 	{
 		if (!app->UpdateAppStep(&updated) || app->ShouldYieldWebFrame(aStartTick))
@@ -2387,7 +2296,7 @@ void SexyAppBase::PreTerminate()
 
 void SexyAppBase::LogPerfStats()
 {
-	Sexy::LogInfoLn("Seconds       = {:.6g}", (SDL_GetTicks() - mStartTick) / 1000.0);
+	Sexy::LogInfoLn("Seconds       = {:.6g}", (PlatformGetTicks() - mStartTick) / 1000.0);
 	Sexy::LogInfoLn("Sleep Count   = {}", mSleepCount);
 	Sexy::LogInfoLn("Update Count  = {}", mUpdateCount);
 	Sexy::LogInfoLn("Draw Count    = {}", mDrawCount);
@@ -2409,7 +2318,7 @@ void SexyAppBase::Start()
 	if (mAutoStartLoadingThread || mPlayingDemoBuffer)
 		StartLoadingThread();
 
-	uint32_t aStartTime = static_cast<uint32_t>(SDL_GetTicks());
+	uint32_t aStartTime = static_cast<uint32_t>(PlatformGetTicks());
 
 	mRunning = true;
 	mStartTick = aStartTime;
@@ -2477,7 +2386,7 @@ void SexyAppBase::LoadResourceManifest()
 void SexyAppBase::ShowResourceError(bool doExit)
 {
 	const std::string& aError = mResourceManager->GetErrorText();
-#if defined(SDL_PLATFORM_IOS)
+#if defined(__IOS__)
 	// Documents folder is only shown in the Files app / iTunes once it contains a file
 	const std::filesystem::path aResourceDir(PathFromU8(GetResourceFolder()));
 	const bool aHasGameResources = !aResourceDir.empty() &&
@@ -2813,8 +2722,9 @@ MusicInterface* SexyAppBase::CreateMusicInterface()
 {
 	if (mNoSoundNeeded)
 		return new DummyMusicInterface();
-	else
-		return new SDLMusicInterface(static_cast<SDLSoundManager*>(mSoundManager.get()));
+	else if (GetPlatform() != nullptr)
+		return GetPlatform()->CreateMusicInterface(mSoundManager.get());
+	return nullptr;
 }
 
 void SexyAppBase::InitPropertiesHook()
@@ -2862,32 +2772,13 @@ void SexyAppBase::Init()
 
 	InitPropertiesHook();
 
-#if defined(__ANDROID__) && !defined(__TERMUX__)
+#if !defined(__SWITCH__)
 	{
-		const char* aExtPath = SDL_GetAndroidExternalStoragePath();
-		if (aExtPath)
-		{
-			SetAppDataFolder(std::string(aExtPath) + "/");
-		}
-	}
-#elif defined(SDL_PLATFORM_IOS)
-	{
-		const char* aDocuments = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
-		if (aDocuments != nullptr)
-			SetAppDataFolder(aDocuments);
-	}
-#elif defined(__EMSCRIPTEN__)
-	{
-		SetAppDataFolder("/saves/");
-	}
-#elif !defined(__SWITCH__)
-	{
-		char* aPrefPath = SDL_GetPrefPath("io.github.wszqkzqk", "PvZPortable"); // Avoid conflict with official Plants vs. Zombies
-		if (aPrefPath)
-		{
+		std::string aPrefPath = GetPlatform() != nullptr
+			? GetPlatform()->GetPrefPath("io.github.wszqkzqk", "PvZPortable")
+			: std::string();
+		if (!aPrefPath.empty())
 			SetAppDataFolder(aPrefPath);
-			SDL_free(aPrefPath);
-		}
 	}
 #endif
 
@@ -2911,7 +2802,7 @@ void SexyAppBase::Init()
 
 	if (!mPlayingDemoBuffer) // demo playback restores mRandSeed from the demo file
 	{
-		mRandSeed = static_cast<uint32_t>(SDL_GetTicks());
+		mRandSeed = static_cast<uint32_t>(PlatformGetTicks());
 		SRand(mRandSeed);
 
 		if (mRecordingDemoBuffer)
@@ -2923,7 +2814,7 @@ void SexyAppBase::Init()
 		}
 	}
 
-	srand(static_cast<unsigned int>(SDL_GetTicks()));
+	srand(static_cast<unsigned int>(PlatformGetTicks()));
 
 	mIsWideWindow = sizeof(char) > 1;
 
@@ -2947,8 +2838,8 @@ void SexyAppBase::Init()
 	if (mPlayingDemoBuffer)
 		UpdateDemoWindowTitle();
 
-	if (mSoundManager == nullptr)
-		mSoundManager = std::make_unique<SDLSoundManager>();
+	if (mSoundManager == nullptr && GetPlatform() != nullptr)
+		mSoundManager.reset(GetPlatform()->CreateSoundManager());
 
 	SetSfxVolume(mSfxVolume);
 
@@ -2981,7 +2872,7 @@ void SexyAppBase::CopyToClipboard(const std::string& theString)
 	if (mPlayingDemoBuffer)
 		return;
 
-	SDL_SetClipboardText(theString.c_str());
+	GetPlatform()->SetClipboardText(theString);
 }
 
 std::string	SexyAppBase::GetClipboard()
@@ -2989,13 +2880,7 @@ std::string	SexyAppBase::GetClipboard()
 	if (mPlayingDemoBuffer)
 		return "";
 
-	char* text = SDL_GetClipboardText();
-	if (text == nullptr)
-		return "";
-
-	std::string result(text);
-	SDL_free(text);
-	return result;
+	return GetPlatform()->GetClipboardText();
 }
 
 void SexyAppBase::SetCursor(int theCursorNum)

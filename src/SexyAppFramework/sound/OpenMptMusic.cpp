@@ -20,15 +20,12 @@
  */
 
 #include "OpenMptMusic.h"
-#include "Common.h"
 #include "misc/Log.h"
-#include <algorithm>
 
 using namespace Sexy;
 
 OpenMptMusic::~OpenMptMusic()
 {
-	SDL_DestroyAudioStream(mStream);
 	if (mModuleExt != nullptr)
 		openmpt_module_ext_destroy(mModuleExt);
 }
@@ -58,18 +55,18 @@ bool OpenMptMusic::Load(const void* theData, size_t theSize, int theSampleRate)
 	mSampleRate = theSampleRate;
 	openmpt_module_set_repeat_count(mModule, -1);
 	openmpt_module_ctl_set_boolean(mModule, "seek.sync_samples", 0);
+	return true;
+}
 
-	SDL_AudioSpec aSpec = { SDL_AUDIO_F32, 2, mSampleRate };
-	mStream = SDL_CreateAudioStream(&aSpec, &aSpec);
-	if (mStream == nullptr)
-		return false;
-
-	return SDL_SetAudioStreamGetCallback(mStream, &OpenMptMusic::RenderCallback, this);
+size_t OpenMptMusic::Render(float* theOutput, size_t theFrames)
+{
+	if (mModule == nullptr || theOutput == nullptr || theFrames == 0)
+		return 0;
+	return openmpt_module_read_interleaved_float_stereo(mModule, mSampleRate, theFrames, theOutput);
 }
 
 void OpenMptMusic::Rewind(int thePackedOrder)
 {
-	SDL_ClearAudioStream(mStream);
 	openmpt_module_set_position_seconds(mModule, 0.0);
 	if (thePackedOrder > 0)
 		JumpToOrder(thePackedOrder);
@@ -99,29 +96,4 @@ int OpenMptMusic::GetOrder() const
 void OpenMptMusic::SetChannelVolume(int theChannel, double theVolume)
 {
 	mInteractive.set_channel_volume(mModuleExt, theChannel, theVolume);
-}
-
-void OpenMptMusic::RenderCallback(void* theUserData, SDL_AudioStream*, int theAdditionalAmount, int)
-{
-	static_cast<OpenMptMusic*>(theUserData)->Render(theAdditionalAmount);
-}
-
-void OpenMptMusic::Render(int theByteCount)
-{
-	while (theByteCount > 0)
-	{
-		const int aFrames = std::min(theByteCount / static_cast<int>(sizeof(float) * 2), 2048);
-		if (aFrames <= 0)
-			return;
-
-		const size_t aRendered = openmpt_module_read_interleaved_float_stereo(
-			mModule, mSampleRate, static_cast<size_t>(aFrames), mBuffer.data());
-		if (aRendered == 0)
-			return;
-
-		const int aBytes = static_cast<int>(aRendered * sizeof(float) * 2);
-		if (!SDL_PutAudioStreamData(mStream, mBuffer.data(), aBytes))
-			return;
-		theByteCount -= aBytes;
-	}
 }
