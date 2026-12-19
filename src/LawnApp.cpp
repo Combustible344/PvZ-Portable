@@ -738,6 +738,9 @@ bool LawnApp::IsSceneGamepadFocusOverridden()
 {
 	if (mSeedChooserScreen != nullptr && mGameScene == GameScenes::SCENE_LEVEL_INTRO && GetDialogCount() == 0)
 		return true;
+	if (mSeedChooserScreen != nullptr && mGameScene == GameScenes::SCENE_LEVEL_INTRO
+		&& GetDialogCount() == 1 && GetDialog(Dialogs::DIALOG_IMITATER) != nullptr)
+		return true;
 	if (GetDialog(Dialogs::DIALOG_STORE) != nullptr && GetDialogCount() == 1)
 		return true;
 	if (mAwardScreen != nullptr && mGameScene == GameScenes::SCENE_AWARD && GetDialogCount() == 0)

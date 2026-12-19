@@ -26,6 +26,11 @@
 #include <memory>
 
 class ToolTipWidget;
+namespace Sexy
+{
+struct GamepadState;
+}
+
 class ImitaterDialog : public LawnDialog
 {
 public:
@@ -45,6 +50,20 @@ public:
 	void         RemoveToolTip();
 	void                    MouseDown(int x, int y, int theClickCount) override;
 	void                    MouseUp(int, int, int) override{}
+	void                    UpdateGamepad(const Sexy::GamepadState* theState);
+
+private:
+	void                    MoveGamepadSeed(int theColumnDelta, int theRowDelta);
+	void                    ActivateGamepadSeed();
+
+	int                     mGamepadSeedIndex = 0;
+	bool                    mGamepadActive = false;
+	bool                    mGamepadSuppressUntilNeutral = false;
+	bool                    mGamepadConfirmHeld = false;
+	bool                    mGamepadBackHeld = false;
+	int                     mGamepadDirection = -1;
+	int                     mGamepadStickDirection = -1;
+	uint32_t                mGamepadNextRepeatTick = 0;
 };
 
 #endif

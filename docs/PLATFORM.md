@@ -158,6 +158,14 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   left-stick click uses View Lawn on survival re-picks and Back opens Menu.
   The selected seed, bank index, sun/cooldown checks and sounds still come
   from the existing chooser state machine.
+  From the bottom seed row, pressing down enters a button row (Imitater,
+  Almanac, Store, enabled Start/Random/View Lawn, Menu), which uses
+  the same left-stick/D-pad repeat. Left/right/down cycle the enabled
+  buttons, up returns to the seed grid, South/A activates the focused button
+  and East/B leaves the row. A focused Imitater slot opens `ImitaterDialog`;
+  its 8x5 seed grid accepts D-pad/left-stick navigation with South/A to
+  confirm and East/B or Back to cancel. The X/Y/Back shortcuts from the seed
+  chooser still work alongside the button row.
 - **Zen Garden gamepad cursor:** the board cursor follows the actual
   `GetSpecialGridPlacements()` entries (32 on the greenhouse grid, eight
   scattered spots in Mushroom/Aquarium), using their 80x85 bounds. D-pad/left

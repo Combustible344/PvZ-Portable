@@ -18,18 +18,23 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
+#include <algorithm>
+#include <cmath>
 #include <memory>
 
 #include "../Plant.h"
 #include "GameButton.h"
 #include "../SeedPacket.h"
 #include "../../LawnApp.h"
+#include "../../Resources.h"
 #include "ImitaterDialog.h"
 #include "SeedChooserScreen.h"
 #include "../ToolTipWidget.h"
 #include "../../GameConstants.h"
 #include "widget/WidgetManager.h"
 #include "graphics/Graphics.h"
+#include "platform/GamepadManager.h"
+#include "platform/Platform.h"
 
 constexpr const int IMITATER_DIALOG_WIDTH = 500;
 constexpr const int IMITATER_DIALOG_HEIGHT = 600;
@@ -84,6 +89,11 @@ void ImitaterDialog::Update()
 	LawnDialog::Update();
 	ShowToolTip();
 	UpdateCursor();
+
+	const Sexy::GamepadState* aGamepadState = nullptr;
+	if (mApp->GetDialogCount() == 1 && mApp->mGamepadManager != nullptr)
+		aGamepadState = mApp->mGamepadManager->GetPrimaryState();
+	UpdateGamepad(aGamepadState);
 }
 
 void ImitaterDialog::GetSeedPosition(int theIndex, int& x, int& y)
@@ -105,6 +115,16 @@ void ImitaterDialog::Draw(Graphics* g)
 			bool aGrayed = mApp->mSeedChooserScreen->SeedNotAllowedToPick(aSeedType) || mApp->mSeedChooserScreen->SeedNotRecommendedToPick(aSeedType);
 			DrawSeedPacket(g, aSeedX, aSeedY, SeedType::SEED_IMITATER, aSeedType, 0, aGrayed ? 115 : 255, true, false);
 		}
+	}
+	if (mGamepadActive)
+	{
+		int aSeedX, aSeedY;
+		GetSeedPosition(mGamepadSeedIndex, aSeedX, aSeedY);
+		const Color aPreviousColor = g->GetColor();
+		g->SetColor(Color(255, 255, 0, 255));
+		g->DrawRect(aSeedX - 3, aSeedY - 3, SEED_PACKET_WIDTH + 6, SEED_PACKET_HEIGHT + 6);
+		g->DrawRect(aSeedX - 4, aSeedY - 4, SEED_PACKET_WIDTH + 8, SEED_PACKET_HEIGHT + 8);
+		g->SetColor(aPreviousColor);
 	}
 	mToolTip->Draw(g);
 }
@@ -185,4 +205,173 @@ void ImitaterDialog::MouseDown(int x, int y, int theClickCount)
 	{
 		Widget::MouseDown(x, y, theClickCount);
 	}
+}
+
+void ImitaterDialog::MoveGamepadSeed(int theColumnDelta, int theRowDelta)
+{
+	const int aColumn = std::clamp(mGamepadSeedIndex % 8 + theColumnDelta, 0, 7);
+	const int aRow = std::clamp(mGamepadSeedIndex / 8 + theRowDelta, 0, 4);
+	mGamepadSeedIndex = aRow * 8 + aColumn;
+}
+
+void ImitaterDialog::ActivateGamepadSeed()
+{
+	if (mGamepadSeedIndex < 0 || mGamepadSeedIndex >= SeedType::SEED_GATLINGPEA)
+		return;
+
+	const SeedType aSeedType = static_cast<SeedType>(mGamepadSeedIndex);
+	if (!mApp->HasSeedType(aSeedType) || mApp->mSeedChooserScreen == nullptr
+		|| mApp->mSeedChooserScreen->SeedNotAllowedToPick(aSeedType))
+	{
+		mApp->PlaySample(Sexy::SOUND_BUZZER);
+		return;
+	}
+
+	int aSeedX, aSeedY;
+	GetSeedPosition(mGamepadSeedIndex, aSeedX, aSeedY);
+	MouseDown(aSeedX + SEED_PACKET_WIDTH / 2, aSeedY + SEED_PACKET_HEIGHT / 2, 1);
+}
+
+void ImitaterDialog::UpdateGamepad(const Sexy::GamepadState* theState)
+{
+	if (theState == nullptr)
+	{
+		mGamepadActive = false;
+		mGamepadSuppressUntilNeutral = false;
+		mGamepadConfirmHeld = false;
+		mGamepadBackHeld = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+		return;
+	}
+
+	if (!mGamepadActive)
+	{
+		mGamepadActive = true;
+		mGamepadSuppressUntilNeutral = true;
+		mGamepadConfirmHeld = false;
+		mGamepadBackHeld = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+		mGamepadSeedIndex = 0;
+	}
+
+	if (mGamepadSeedIndex < 0 || mGamepadSeedIndex >= SeedType::SEED_GATLINGPEA)
+		mGamepadSeedIndex = 0;
+
+	const bool aSouth = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
+	const bool aEast = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
+	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
+	const bool aDpadUp = theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
+	const bool aDpadDown = theState->buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
+	const bool aDpadLeft = theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
+	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
+	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
+	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
+	const bool aNeutral = !aSouth && !aEast && !aBack
+		&& !aDpadUp && !aDpadDown && !aDpadLeft && !aDpadRight
+		&& std::abs(aX) <= 0.35f && std::abs(aY) <= 0.35f;
+	if (mGamepadSuppressUntilNeutral)
+	{
+		if (!aNeutral)
+			return;
+		mGamepadSuppressUntilNeutral = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+	}
+
+	int aDirection = -1;
+	if (aDpadUp || aDpadDown || aDpadLeft || aDpadRight)
+	{
+		mGamepadStickDirection = -1;
+		if (aDpadUp)
+			aDirection = 0;
+		else if (aDpadRight)
+			aDirection = 1;
+		else if (aDpadDown)
+			aDirection = 2;
+		else
+			aDirection = 3;
+	}
+	else
+	{
+		const float aMagnitude = std::max(std::abs(aX), std::abs(aY));
+		if (mGamepadStickDirection < 0)
+		{
+			if (aMagnitude >= 0.55f)
+			{
+				if (std::abs(aX) >= std::abs(aY))
+					mGamepadStickDirection = aX > 0.0f ? 1 : 3;
+				else
+					mGamepadStickDirection = aY > 0.0f ? 0 : 2;
+			}
+		}
+		else if (aMagnitude <= 0.35f)
+		{
+			mGamepadStickDirection = -1;
+		}
+		else if (aMagnitude >= 0.55f)
+		{
+			if (std::abs(aX) >= std::abs(aY))
+				mGamepadStickDirection = aX > 0.0f ? 1 : 3;
+			else
+				mGamepadStickDirection = aY > 0.0f ? 0 : 2;
+		}
+		aDirection = mGamepadStickDirection;
+	}
+
+	if (aDirection >= 0)
+	{
+		const uint32_t aNow = PlatformGetTicks();
+		bool aMove = false;
+		if (aDirection != mGamepadDirection)
+		{
+			mGamepadDirection = aDirection;
+			aMove = true;
+			mGamepadNextRepeatTick = aNow + 350;
+		}
+		else if (static_cast<int32_t>(aNow - mGamepadNextRepeatTick) >= 0)
+		{
+			aMove = true;
+			mGamepadNextRepeatTick = aNow + 120;
+		}
+		if (aMove)
+		{
+			switch (aDirection)
+			{
+				case 0: MoveGamepadSeed(0, -1); break;
+				case 1: MoveGamepadSeed(1, 0); break;
+				case 2: MoveGamepadSeed(0, 1); break;
+				case 3: MoveGamepadSeed(-1, 0); break;
+				default: break;
+			}
+			return;
+		}
+	}
+	else
+	{
+		mGamepadDirection = -1;
+	}
+
+	if (aSouth)
+	{
+		if (!mGamepadConfirmHeld)
+		{
+			mGamepadConfirmHeld = true;
+			ActivateGamepadSeed();
+		}
+		return;
+	}
+	mGamepadConfirmHeld = false;
+
+	if (aEast || aBack)
+	{
+		if (!mGamepadBackHeld)
+		{
+			mGamepadBackHeld = true;
+			mApp->KillDialog(mId);
+		}
+		return;
+	}
+	mGamepadBackHeld = false;
 }
