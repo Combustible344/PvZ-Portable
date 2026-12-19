@@ -152,20 +152,17 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   pool card. South/A picks a pool card through `ClickedSeedInChooser`.
   Independently, LB/RB moves a cursor over the occupied slots in the seed
   bank (wrapping), drawing the full `slot_frame_p1_colored.png` frame plus
-  the same down-shifted static P1 badge; East/B returns that
+  the same down-shifted static P1 badge; right-stick click returns that
   bank-focused card through `ClickedSeedInBank`. Start activates
   Let's Rock only when all slots are full; X opens Shop, Y opens Almanac,
-  left-stick click uses View Lawn on survival re-picks and Back opens Menu.
+  left-stick click uses View Lawn on survival re-picks, and East/B or Back
+  opens Menu. The same D-pad/left-stick cursor can move down from the bottom
+  seed row (or right from its last column) to the Imitater card when it is
+  available. It uses the same seed-pool corner bracket; South/A opens
+  `ImitaterDialog` for picking the copied seed, whose 8x5 grid uses the same
+  stick/D-pad repeat, South/A to confirm and East/B or Back to cancel.
   The selected seed, bank index, sun/cooldown checks and sounds still come
   from the existing chooser state machine.
-  From the bottom seed row, pressing down enters a button row (Imitater,
-  Almanac, Store, enabled Start/Random/View Lawn, Menu), which uses
-  the same left-stick/D-pad repeat. Left/right/down cycle the enabled
-  buttons, up returns to the seed grid, South/A activates the focused button
-  and East/B leaves the row. A focused Imitater slot opens `ImitaterDialog`;
-  its 8x5 seed grid accepts D-pad/left-stick navigation with South/A to
-  confirm and East/B or Back to cancel. The X/Y/Back shortcuts from the seed
-  chooser still work alongside the button row.
 - **Zen Garden gamepad cursor:** the board cursor follows the actual
   `GetSpecialGridPlacements()` entries (32 on the greenhouse grid, eight
   scattered spots in Mushroom/Aquarium), using their 80x85 bounds. D-pad/left

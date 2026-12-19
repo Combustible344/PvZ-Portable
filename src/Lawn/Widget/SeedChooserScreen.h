@@ -142,21 +142,13 @@ private:
 	void                    MoveGamepadSeed(int theColumn, int theRow);
 	void                    ActivateGamepadSeed();
 	void                    ReturnGamepadBankSeed();
-	void                    PerformButtonDepress(int theId);
-	void                    ActivateGamepadButton(int theId);
 	void                    OpenImitaterDialog();
-	GameButton*             GetGamepadButton(int theId);
-	int                     GetGamepadButtonIdAt(int theIndex) const;
-	bool                    IsGamepadButtonAvailable(int theId);
-	void                    NormalizeGamepadButtonFocus();
-	void                    StepGamepadButtonFocus(int theDelta);
 
 	int                     mGamepadSeedIndex = 0;
 	int                     mGamepadBankIndex = 0;
-	int                     mGamepadButtonIndex = 0;
+	int                     mGamepadImitaterReturnIndex = 0;
 	bool                    mGamepadActive = false;
 	bool                    mGamepadSuppressUntilNeutral = false;
-	bool                    mGamepadButtonRow = false;
 	bool                    mGamepadConfirmHeld = false;
 	bool                    mGamepadRemoveHeld = false;
 	bool                    mGamepadLeftBumperHeld = false;
