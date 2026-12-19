@@ -257,7 +257,8 @@ namespace
 		SetTableInteger(theLua, "game_scene", static_cast<lua_Integer>(aApp->mGameScene));
 		SetTableInteger(theLua, "game_mode", static_cast<lua_Integer>(aApp->mGameMode));
 		SetTableBool(theLua, "board_available", aApp->mBoard != nullptr);
-		SetTableBool(theLua, "choosing_seeds", aApp->mSeedChooserScreen != nullptr);
+		SetTableBool(theLua, "choosing_seeds",
+			aApp->mSeedChooserScreen != nullptr && aApp->mSeedChooserScreen->mMouseVisible);
 		SetTableInteger(theLua, "app_counter", static_cast<lua_Integer>(aApp->mAppCounter));
 		return 1;
 	}
@@ -552,7 +553,8 @@ namespace
 	{
 		LawnApp* aApp = GetApp();
 		SeedChooserScreen* aChooser = aApp != nullptr ? aApp->mSeedChooserScreen.get() : nullptr;
-		if (aChooser == nullptr || aApp->mBoard == nullptr || aApp->mBoard->mSeedBank == nullptr)
+		if (aChooser == nullptr || !aChooser->mMouseVisible || aApp->mBoard == nullptr
+			|| aApp->mBoard->mSeedBank == nullptr)
 		{
 			lua_pushnil(theLua);
 			return 1;
@@ -584,7 +586,8 @@ namespace
 		SeedChooserScreen* aChooser = aApp != nullptr ? aApp->mSeedChooserScreen.get() : nullptr;
 		const int aSeed = static_cast<int>(luaL_checkinteger(theLua, 1));
 		const bool aSelected = lua_isnoneornil(theLua, 2) || lua_toboolean(theLua, 2) != 0;
-		if (aChooser == nullptr || aApp->mBoard == nullptr || aApp->mBoard->mSeedBank == nullptr)
+		if (aChooser == nullptr || !aChooser->mMouseVisible || aApp->mBoard == nullptr
+			|| aApp->mBoard->mSeedBank == nullptr)
 			return PushResult(theLua, "not choosing seeds");
 		if (aSeed < 0 || aSeed >= NUM_SEED_TYPES)
 			return PushResult(theLua, "invalid seed type");
@@ -614,7 +617,7 @@ namespace
 	{
 		LawnApp* aApp = GetApp();
 		SeedChooserScreen* aChooser = aApp != nullptr ? aApp->mSeedChooserScreen.get() : nullptr;
-		if (aChooser == nullptr || aApp->mBoard == nullptr)
+		if (aChooser == nullptr || !aChooser->mMouseVisible || aApp->mBoard == nullptr)
 			return PushResult(theLua, "not choosing seeds");
 		if (aChooser->mSeedsInFlight > 0)
 			return PushResult(theLua, "seed animation in progress");
