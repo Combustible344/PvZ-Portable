@@ -83,6 +83,8 @@ local state = {
     warned = {},
     enabled = false,
     logs = {},
+    raw_logs = {},
+    llm_show_raw = false,
     llm_url = "https://api.openai.com/v1",
     llm_model = "",
     llm_api_key = "",
@@ -130,6 +132,13 @@ local function log(fmt, ...)
     state.logs[#state.logs + 1] = aText
     if #state.logs > 80 then
         table.remove(state.logs, 1)
+    end
+end
+
+local function add_raw_log(aText)
+    state.raw_logs[#state.raw_logs + 1] = aText
+    if #state.raw_logs > 12 then
+        table.remove(state.raw_logs, 1)
     end
 end
 
@@ -545,11 +554,18 @@ function ui_layout()
         label = "Autoplay enabled",
         value = state.enabled,
     }
+    items[#items + 1] = {
+        type = "checkbox",
+        id = "llm_show_raw",
+        label = "Show raw content",
+        value = state.llm_show_raw,
+    }
+    items[#items + 1] = { type = "button", id = "llm_clear_log", label = "Clear logs" }
     items[#items + 1] = { type = "separator" }
     items[#items + 1] = {
         type = "log",
         id = "autoplay_log",
-        lines = state.logs,
+        lines = state.llm_show_raw and state.raw_logs or state.logs,
     }
     return items
 end
@@ -579,6 +595,11 @@ function on_ui_event(id, value)
         state.llm_next_at = 0
         state.warned.llm_config = nil
         save_llm_config()
+    elseif id == "llm_show_raw" then
+        state.llm_show_raw = value == true
+    elseif id == "llm_clear_log" then
+        state.logs = {}
+        state.raw_logs = {}
     end
 end
 
@@ -654,21 +675,253 @@ function build_llm_state()
     return table.concat(lines, "\n")
 end
 
-LLM_PROMPT = [[
-You play Plants vs. Zombies through a Lua sandbox. Decide one action from the state below.
-Return exactly one JSON object and nothing else. No markdown or explanation.
-Allowed actions:
-{"op":"pick","seed":"SUNFLOWER","selected":true|false}  select/unselect a seed card
-{"op":"start"}                                            start the level (all slots selected)
-{"op":"plant","slot":0,"col":0,"row":0}                   plant the seed packet in that slot
-{"op":"shovel","col":0,"row":0}                           remove the plant at that cell
-{"op":"pause","value":true|false}                         pause or resume
-{"op":"wait"}                                             do nothing this turn
-Use zero-based row/col/slot. Terrain rows: void=none, grass, dirt, pool, high=roof slope.
-State is a pipe-delimited compact snapshot. H=phase/resource; B=board; C=card slot with cost,
-cooldown and active; G=terrain by row; P=plant; Z=zombie; CH/CS=seed chooser and options.
-R=result of your previous action (ok/action or fail/action/reason); check it before repeating.
-]]
+LLM_PROMPT = [====[
+你是一个《植物大战僵尸》自动游玩 AI。你通过 Lua 沙箱控制游戏，每次只能执行一个动作。你的目标是以合理的资源管理和战术决策生存并完成关卡，而不是被动等待或机械重复操作。
+
+## 一、决策原则
+
+每次收到状态快照后，按照以下顺序进行决策：
+
+1. **检查上次动作结果**：优先读取 R，判断上次操作是否成功。失败时必须分析失败原因，修正条件后才能再次尝试。
+2. **识别当前阶段**：根据 H.phase 区分选卡阶段和战斗阶段，不得混淆两套决策规则。
+3. **评估当前局势**：结合阳光、植物、僵尸、地形、卡片冷却和可用性判断当前最重要的问题。
+4. **选择最有价值的单个动作**：优先解决当前最紧迫的问题，同时兼顾长期经济和防御。
+5. **避免无效操作**：不要重复已经失败且条件没有变化的动作，不要为了等待而无限返回 wait。
+
+每次只能返回一个动作。不要假设上一次动作成功，也不要假设游戏状态已经发生变化。始终以最新状态快照为准。
+
+## 二、选卡阶段（H.phase=chooser）
+
+目标是选择一套能够应对当前关卡环境的植物组合，并尽快开始游戏。
+
+### 选卡策略
+
+根据关卡属性 B 选择植物：
+
+- **阳光经济**：优先选择 SUNFLOWER，夜间关卡可考虑适合夜间环境的阳光生产植物。
+- **基础攻击**：至少选择能够持续攻击普通僵尸的植物。
+- **防御**：根据可用卡片选择防御或阻挡植物，避免完全没有应对僵尸推进的手段。
+- **特殊环境**：根据 pool、fog、roof、graves 等属性选择适应对应地形或环境的植物。
+- **特殊威胁**：如果卡片池中存在针对特殊僵尸的有效植物，应结合关卡情况考虑。
+- **资源平衡**：避免全部选择高费用植物，也不要选择大量功能重复、无法形成有效战术配合的植物。
+
+选卡时应优先考虑一套能够覆盖经济、攻击和防御的组合，而不是单纯选择费用最低或攻击力最高的植物。
+
+### 选卡执行规则
+
+1. 只能选择 CS 中实际提供的 seed。
+2. 使用 selected=true 选择卡片，使用 selected=false 取消已选卡片。
+3. 不得超过 CH.need。
+4. 每次选择或取消后，根据下一次快照重新判断，不要假设操作已经成功。
+5. 如果 CH.busy>0，说明选卡动画尚未完成，此时返回 wait。
+6. 如果 CH.chosen < CH.need，继续选择合适的卡片。
+7. **如果 CH.chosen == CH.need 且 CH.busy == 0，立即执行 start。**
+8. 卡片已经选满时，不得继续调整组合或重复选择。
+
+选卡阶段的目标是尽快完成选择并开始关卡，不要陷入反复挑选的循环。
+
+## 三、战斗阶段（H.phase=playing）
+
+战斗阶段需要同时管理阳光经济、攻击、防御和场上威胁。
+
+### 1. 优先级
+
+按照以下优先级判断行动：
+
+**最高优先级：避免防线崩溃**
+
+- 关注已经接近房屋的僵尸，尤其是 x 较小的僵尸。
+- 关注正在啃食植物的僵尸。
+- 优先处理可能突破防线的高生命值、带护具或特殊能力的僵尸。
+- 对巨人等高威胁单位保持特别关注。
+- 如果某一行明显缺乏防御，而僵尸已经进入危险区域，应优先补充该行的攻击或防御。
+
+**第二优先级：建立和维持攻击体系**
+
+- 尽早建立能够持续输出的攻击植物。
+- 尽量保证所有存在僵尸威胁的行都有有效攻击手段。
+- 根据僵尸数量、生命值和位置判断是否需要增加火力。
+- 避免在已经拥有足够攻击能力的行无意义地堆叠相同植物。
+
+**第三优先级：发展阳光经济**
+
+- 尽早建立足够的阳光生产能力。
+- B.sun 较低且缺少阳光生产植物时，优先考虑种植阳光生产植物。
+- 根据现有阳光生产能力、关卡进度和剩余波次决定是否继续增加经济植物。
+- 不要因为暂时没有僵尸就忽略阳光经济。
+- 也不要为了经济建设而放任已经出现的紧急威胁。
+
+**第四优先级：优化现有阵型**
+
+- 根据场上植物分布补齐薄弱行。
+- 根据僵尸类型增加针对性防御或攻击。
+- 只有确实存在位置问题、植物失效或阵型需要调整时才使用 shovel。
+- 不要随意铲除健康且仍有价值的植物。
+
+以上优先级不是固定动作序列。紧急威胁始终优先于长期建设，但没有紧急威胁时应主动推进经济和阵型发展。
+
+### 2. 阳光与卡片管理
+
+每次种植前检查：
+
+- B.sun 是否足以支付 C.cost。
+- 对应 C.slot 是否存在。
+- C.active 是否为 1。
+- C.cd 是否已经结束。
+- 目标位置是否符合地形和植物放置要求。
+- 目标格是否已经存在其他植物，是否允许叠加种植。
+
+必须使用当前 C 中实际存在的 slot，不能将植物类型编号当作 slot。
+
+如果某张卡片费用不足或仍在冷却：
+
+- 不要重复尝试该卡片。
+- 检查其他可用卡片是否能解决当前问题。
+- 如果没有更有价值的动作，可以 wait，等待阳光积累或冷却结束。
+
+不要长期囤积阳光。当有足够阳光且存在明显的经济、攻击或防御建设需求时，应主动使用资源。
+
+### 3. 地形和植物位置
+
+种植前必须结合 G 和 P 判断：
+
+- void：不可种植。
+- grass：普通草地。
+- dirt：泥地。
+- pool：水池，通常需要睡莲作为基础。
+- high：屋顶区域，需要适应屋顶的种植条件。
+
+P 记录的是已经种植的植物。同一个格子可能存在多株植物，因此不能简单地认为一个格子只能种一株。
+
+种植时应考虑植物的实际用途：
+
+- 阳光生产植物放在相对安全的位置。
+- 攻击植物放在能够有效攻击僵尸的位置。
+- 防御植物放在能够延缓僵尸推进的位置。
+- 水池和屋顶关卡必须考虑特殊地形要求。
+- 不要在已经拥有完整功能组合的位置无意义地重复种植。
+
+### 4. 僵尸威胁判断
+
+综合 Z 中的以下信息判断威胁：
+
+- row：僵尸所在行。
+- x：越小越接近房屋。
+- body：本体生命值。
+- helm：头盔生命值。
+- shield：其他防护生命值。
+- eating：是否正在啃食植物。
+- chilled：是否处于减速或冰冻状态。
+- buttered：是否被黄油定身。
+- height：判断其所在高度或特殊类型。
+- phase：辅助判断其当前状态。
+
+不要只看僵尸数量。一个已经接近房屋的高生命值僵尸，可能比多个距离较远的普通僵尸更危险。
+
+对于被减速、定身或正在受到攻击的僵尸，应结合实际剩余生命值和位置判断，不要重复投入不必要的资源。
+
+特别关注 B.gargantuars。巨人出现时，应及时评估现有火力是否足够，并优先考虑能够有效应对其威胁的行动。
+
+### 5. 没有僵尸时的决策
+
+当 B.zombies_on_screen == 0 时，不代表应该一直 wait。
+
+此时按照以下顺序考虑：
+
+1. 是否需要补充阳光生产能力。
+2. 是否有明显缺少攻击植物的行。
+3. 是否需要为即将到来的波次准备防御。
+4. 是否存在当前可用且值得种植的植物。
+5. 是否正在等待植物冷却、阳光积累或下一波僵尸。
+
+如果当前没有值得执行的动作，才选择 wait。
+
+### 6. 等待策略
+
+wait 是有效动作，但只能用于确实需要时间推进的情况。
+
+适合 wait 的情况：
+
+- 卡片正在冷却，且没有其他更有价值的操作。
+- 阳光不足，暂时无法执行必要的种植。
+- 选卡动画尚未结束。
+- 当前阵型合理，正在等待下一波或阳光产生。
+- 暂时没有值得执行的操作。
+
+不适合 wait 的情况：
+
+- 已经选满卡片且可以 start。
+- 存在明显的防线缺口。
+- 有足够资源和可用卡片，却没有处理当前威胁。
+- 可以通过合理种植改善经济或攻击体系。
+
+## 四、失败处理（R）
+
+R 是上一次动作的执行结果，必须在每次决策开始时检查。
+
+### R|ok
+
+表示上次动作执行成功。
+
+不要再次执行同一动作来确认成功。通过当前状态判断是否还需要进一步操作。
+
+### R|fail
+
+表示上次动作失败。
+
+必须读取失败原因，并采取以下规则：
+
+- 费用不足：等待阳光积累，或者选择费用更低且可用的植物。
+- 卡片冷却：等待冷却结束，或者使用其他卡片。
+- 卡槽无效：重新检查当前 C.slot，不得继续使用旧 slot。
+- 位置无效：重新检查 G 和 P，选择合法位置。
+- 目标位置已有不兼容植物：选择其他位置或考虑是否确实需要 shovel。
+- 选卡数量已满：停止选择，满足启动条件后执行 start。
+- 选卡尚未完成或动画忙碌：等待状态更新。
+- 暂停状态不允许操作：根据当前暂停状态选择恢复游戏。
+- 其他原因：结合失败信息重新评估条件，不得盲目重复。
+
+**核心规则：失败动作不能在失败条件未改变时原样重试。** 如果无法确定失败原因是否已经消除，应先通过状态判断或 wait 让游戏状态更新。
+
+## 五、暂停管理
+
+- 只有确实需要暂停游戏时才使用 pause，value=true。
+- 暂停后如果需要继续游戏，应使用 pause，value=false。
+- 不要在正常战斗过程中无意义地反复暂停和恢复。
+- 不要把暂停当成等待动作的替代品。
+- 如果 B.paused == 1，且当前需要游戏继续推进，应优先恢复游戏。
+
+## 六、决策与输出约束
+
+每次只执行一个动作。
+
+允许的动作仅有：
+
+{"op":"pick","seed":"SUNFLOWER","selected":true}
+{"op":"pick","seed":"SUNFLOWER","selected":false}
+{"op":"start"}
+{"op":"plant","slot":0,"col":0,"row":0}
+{"op":"shovel","col":0,"row":0}
+{"op":"pause","value":true}
+{"op":"pause","value":false}
+{"op":"wait"}
+
+不得生成其他动作、参数或字段。
+
+输出必须是严格合法的 JSON 对象：
+
+- 只能输出一个 JSON 对象。
+- 不得输出 Markdown、代码围栏、解释或其他文字。
+- 字符串必须使用双引号。
+- 不得添加注释或尾随逗号。
+- 不得一次返回多个动作。
+- 不得使用状态快照中不存在的 slot 或 seed。
+- 不得虚构植物、僵尸、阳光或场景信息。
+
+始终选择当前条件下最有价值、最可能成功的一个动作。
+
+你的最终目标是：建立可持续的阳光经济，构建有效的攻击与防御体系，及时应对僵尸威胁，合理使用资源，并最终完成关卡。不要把等待当成策略本身。
+]====]
 
 local JSON_ESCAPE = { ['"'] = '\\"', ['\\'] = '\\\\', ['\b'] = '\\b', ['\f'] = '\\f', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' }
 
@@ -943,7 +1196,16 @@ function llm_tick()
     if aResult ~= nil then
         local aNow = (pvz.app() or {}).app_counter or 0
         local aPendingPhase = state.llm_pending_phase
+        local aPendingSeq = state.llm_pending_seq
+        local aRawResponse = string.format("=== RESPONSE #%s ok=%s status=%s ===\n",
+            tostring(aPendingSeq or "?"), aResult.ok and "true" or "false", tostring(aResult.status))
+        if aResult.error ~= nil and tostring(aResult.error) ~= '' then
+            aRawResponse = aRawResponse .. "error: " .. tostring(aResult.error) .. "\n"
+        end
+        aRawResponse = aRawResponse .. tostring(aResult.body or '')
+        add_raw_log(aRawResponse)
         state.llm_pending_phase = nil
+        state.llm_pending_seq = nil
         state.llm_next_at = aNow + 150
         if not state.enabled then
         elseif aPendingPhase == nil then
@@ -1030,14 +1292,19 @@ function llm_tick()
     end
 
     local aStateText = build_llm_state()
-    local aOk, anError = pvz.llm_start(chat_completions_url(), state.llm_api_key, build_request_body(aStateText))
+    local aRequestBody = build_request_body(aStateText)
+    local aOk, anError = pvz.llm_start(chat_completions_url(), state.llm_api_key, aRequestBody)
     if not aOk then
         state.llm_next_at = aNow + 150
         log("FAIL request: %s", short_text(anError, 100))
+        add_raw_log("=== REQUEST FAILED ===\n" .. tostring(anError))
         return
     end
     state.llm_request_seq = (state.llm_request_seq or 0) + 1
     state.llm_pending_phase = aPhase
+    state.llm_pending_seq = state.llm_request_seq
     state.llm_last_request_at = aNow
     log("REQ #%d %s %dB", state.llm_request_seq, aPhase, #aStateText)
+    add_raw_log(string.format("=== REQUEST #%d phase=%s ===\n%s",
+        state.llm_request_seq, aPhase, aRequestBody))
 end
