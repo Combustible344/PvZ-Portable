@@ -47,6 +47,7 @@
 
 #include <windows.h>
 #include <windowsx.h>
+#include <timeapi.h>
 #include <imm.h>
 #include <shlobj.h>
 #include <GL/gl.h>
@@ -290,6 +291,7 @@ struct Win32PlatformBackend::Impl
 	bool fullscreen = false;
 	bool minimized = false;
 	bool textInputActive = false;
+	bool timerPeriodRaised = false;
 	HIMC imeContext = nullptr;
 	wchar_t pendingHighSurrogate = 0;
 	WPARAM pendingWheelDelta = 0;
@@ -603,6 +605,8 @@ PlatformCapabilities Win32PlatformBackend::GetCapabilities() const
 bool Win32PlatformBackend::Init()
 {
 	mImpl->instance = GetModuleHandleW(nullptr);
+	if (!mImpl->timerPeriodRaised && timeBeginPeriod(1) == TIMERR_NOERROR)
+		mImpl->timerPeriodRaised = true;
 
 	// Opt into physical-pixel client coordinates on high-DPI displays. This
 	// mirrors SDL_WINDOW_HIGH_PIXEL_DENSITY and keeps render resolution sharp.
@@ -658,6 +662,11 @@ void Win32PlatformBackend::Shutdown()
 {
 	if (mImpl == nullptr)
 		return;
+	if (mImpl->timerPeriodRaised)
+	{
+		timeEndPeriod(1);
+		mImpl->timerPeriodRaised = false;
+	}
 	DestroyWindow();
 	UnloadVulkanLoader();
 	mImpl->events.clear();
