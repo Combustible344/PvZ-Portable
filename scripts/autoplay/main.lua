@@ -547,7 +547,6 @@ function ui_layout()
         type = "log",
         id = "autoplay_log",
         lines = state.logs,
-        height = 110,
     }
     return items
 end
@@ -559,6 +558,7 @@ function on_ui_event(id, value)
         state.llm_phase_log = nil
         if state.enabled then
             state.warned.llm_config = nil
+            state.llm_last_result = nil
         end
         log("autoplay %s", state.enabled and "enabled" or "disabled")
     elseif id == "llm_url" then
@@ -639,6 +639,9 @@ function build_llm_state()
                 seed_name(option.seed), option.selected and 1 or 0)
         end
     end
+    if state.llm_last_result ~= nil then
+        lines[#lines + 1] = "R|" .. state.llm_last_result
+    end
     return table.concat(lines, "\n")
 end
 
@@ -655,6 +658,7 @@ Allowed actions:
 Use zero-based row/col/slot. Terrain rows: void=none, grass, dirt, pool, high=roof slope.
 State is a pipe-delimited compact snapshot. H=phase/resource; B=board; C=card slot with cost,
 cooldown and active; G=terrain by row; P=plant; Z=zombie; CH/CS=seed chooser and options.
+R=result of your previous action (ok/action or fail/action/reason); check it before repeating.
 ]]
 
 local JSON_ESCAPE = { ['"'] = '\\"', ['\\'] = '\\\\', ['\b'] = '\\b', ['\f'] = '\\f', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' }
@@ -947,21 +951,27 @@ function llm_tick()
                 log("FAIL response: %s", short_text(aDecodeError, 100))
             elseif aPendingPhase ~= current_phase() then
                 log("SKIP phase changed")
+                state.llm_last_result = "fail|stale|phase changed"
             else
                 local aAction, aParseError = parse_action(aContent)
                 if aAction == nil then
                     log("FAIL action: %s", short_text(aParseError, 100))
+                    state.llm_last_result = "fail|parse|" .. short_text(aParseError, 100)
                 else
                     local aOk, aInfo = execute_llm_action(aAction)
                     if aOk then
+                        local aResultText = aInfo or tostring(aAction.op)
                         if aInfo ~= nil then
                             log("OK %s", aInfo)
                         end
+                        state.llm_last_result = "ok|" .. aResultText
                         if aAction.op ~= 'wait' then
                             state.llm_next_at = aNow + 40
                         end
                     else
-                        log("FAIL %s: %s", tostring(aAction.op), short_text(aInfo, 100))
+                        local aReason = short_text(aInfo, 100)
+                        log("FAIL %s: %s", tostring(aAction.op), aReason)
+                        state.llm_last_result = "fail|" .. tostring(aAction.op) .. "|" .. aReason
                     end
                 end
             end
