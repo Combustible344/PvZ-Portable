@@ -547,3 +547,81 @@ function on_ui_event(id, value)
         save_llm_config()
     end
 end
+
+local GRID_TYPE = { "void", "grass", "dirt", "pool", "high" }
+
+function build_llm_state()
+    local app = pvz.app()
+    local board = pvz.board()
+    local phase = "other"
+    if app ~= nil and app.choosing_seeds then
+        phase = "chooser"
+    elseif app ~= nil and app.game_scene == SCENE_PLAYING and board ~= nil then
+        phase = board.level_complete and "ended" or "playing"
+    end
+
+    local lines = {}
+    lines[#lines + 1] = string.format("H|phase=%s|scene=%s|mode=%s|enabled=%s",
+        phase, tostring(app and app.game_scene or -1), tostring(app and app.game_mode or -1),
+        state.enabled and "1" or "0")
+    if board ~= nil then
+        lines[#lines + 1] = string.format(
+            "B|level=%d|bg=%d|sun=%d|wave=%d/%d|spawned=%d|survival=%d|paused=%d|done=%d",
+            board.level, board.background, board.sun, board.current_wave, board.num_waves,
+            board.total_spawned_waves, board.survival_stage, board.paused and 1 or 0,
+            board.level_complete and 1 or 0)
+        for aSlot = 0, pvz.seed_packet_count() - 1 do
+            local packet = pvz.seed_packet(aSlot)
+            if packet == nil then
+                break
+            end
+            lines[#lines + 1] = string.format("C|slot=%d|seed=%s|cost=%d|cd=%d/%d|active=%d",
+                packet.slot, seed_name(packet.seed_type), packet.cost, packet.refresh_counter,
+                packet.refresh_time, packet.active and 1 or 0)
+        end
+        local terrain = pvz.terrain and pvz.terrain() or {}
+        for aRow = 1, #terrain do
+            local aCells = {}
+            for aCol = 1, #terrain[aRow] do
+                aCells[#aCells + 1] = GRID_TYPE[terrain[aRow][aCol]] or "?"
+            end
+            lines[#lines + 1] = string.format("G|row=%d|%s", aRow - 1, table.concat(aCells, ","))
+        end
+        for _, plant in ipairs(pvz.plants()) do
+            lines[#lines + 1] = string.format("P|seed=%s|col=%d|row=%d|hp=%d/%d|state=%d|cd=%d",
+                seed_name(plant.seed_type), plant.col, plant.row, plant.health, plant.max_health,
+                plant.state, plant.state_countdown)
+        end
+        for _, zombie in ipairs(pvz.zombies()) do
+            lines[#lines + 1] = string.format(
+                "Z|type=%d|row=%d|x=%d|body=%d|helm=%d|shield=%d|phase=%d|age=%d",
+                zombie.zombie_type, zombie.row, math.floor(zombie.x + 0.5), zombie.body_health,
+                zombie.helm_health, zombie.shield_health, zombie.phase, zombie.zombie_age)
+        end
+    end
+    local chooser = pvz.chooser and pvz.chooser()
+    if chooser ~= nil then
+        lines[#lines + 1] = string.format("CH|need=%d|chosen=%d|busy=%d",
+            chooser.need, chooser.chosen, chooser.busy and 1 or 0)
+        for _, option in ipairs(chooser.seeds) do
+            lines[#lines + 1] = string.format("CS|seed=%s|selected=%d",
+                seed_name(option.seed), option.selected and 1 or 0)
+        end
+    end
+    return table.concat(lines, "\n")
+end
+
+LLM_PROMPT = [[
+You play Plants vs. Zombies through a Lua sandbox. Decide one action from the state below.
+Return exactly one JSON object and nothing else. No markdown or explanation.
+Allowed actions:
+{"op":"pick","seed":"SUNFLOWER","selected":true|false}  select/unselect a seed card
+{"op":"start"}                                            start the level (all slots selected)
+{"op":"plant","slot":0,"col":0,"row":0}                   plant the seed packet in that slot
+{"op":"shovel","col":0,"row":0}                           remove the plant at that cell
+{"op":"pause","value":true|false}                         pause or resume
+{"op":"wait"}                                             do nothing this turn
+Use zero-based row/col/slot. Terrain rows: void=none, grass, dirt, pool, high=roof slope.
+State is a pipe-delimited compact snapshot. H=phase/resource; B=board; C=card slot with cost,
+cooldown and active; G=terrain by row; P=plant; Z=zombie; CH/CS=seed chooser and options.
+]]

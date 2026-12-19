@@ -383,6 +383,28 @@ namespace
 		return 1;
 	}
 
+	int LuaGetTerrain(lua_State* theLua)
+	{
+		Board* aBoard = GetBoard();
+		if (aBoard == nullptr)
+		{
+			lua_pushnil(theLua);
+			return 1;
+		}
+		lua_createtable(theLua, MAX_GRID_SIZE_Y, 0);
+		for (int aRow = 0; aRow < MAX_GRID_SIZE_Y; ++aRow)
+		{
+			lua_createtable(theLua, MAX_GRID_SIZE_X, 0);
+			for (int aCol = 0; aCol < MAX_GRID_SIZE_X; ++aCol)
+			{
+				lua_pushinteger(theLua, static_cast<lua_Integer>(aBoard->mGridSquareType[aCol][aRow]));
+				lua_rawseti(theLua, -2, aCol + 1);
+			}
+			lua_rawseti(theLua, -2, aRow + 1);
+		}
+		return 1;
+	}
+
 	int LuaGetZombies(lua_State* theLua)
 	{
 		lua_createtable(theLua, 0, 0);
@@ -665,6 +687,7 @@ namespace
 			{ "seed_packet_count", &LuaGetSeedPacketCount },
 			{ "seed_packet", &LuaGetSeedPacket },
 			{ "plants", &LuaGetPlants },
+			{ "terrain", &LuaGetTerrain },
 			{ "zombies", &LuaGetZombies },
 			{ "use_seed", &LuaUseSeed },
 			{ "can_plant", &LuaCanPlant },
