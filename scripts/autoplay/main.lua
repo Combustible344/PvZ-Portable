@@ -82,6 +82,7 @@ local WALL_COL = 7
 local state = {
     warned = {},
     enabled = false,
+    logs = {},
     llm_url = "https://api.openai.com/v1",
     llm_model = "",
     llm_api_key = "",
@@ -120,7 +121,12 @@ end
 load_llm_config()
 
 local function log(fmt, ...)
-    pvz.log("[autoplay] " .. string.format(fmt, ...))
+    local aText = string.format(fmt, ...)
+    pvz.log("[autoplay] " .. aText)
+    state.logs[#state.logs + 1] = aText
+    if #state.logs > 80 then
+        table.remove(state.logs, 1)
+    end
 end
 
 local function warn_once(key, fmt, ...)
@@ -509,12 +515,20 @@ function ui_layout()
         label = "Autoplay enabled",
         value = state.enabled,
     }
+    items[#items + 1] = { type = "separator" }
+    items[#items + 1] = {
+        type = "log",
+        id = "autoplay_log",
+        lines = state.logs,
+        height = 110,
+    }
     return items
 end
 
 function on_ui_event(id, value)
     if id == "enabled" then
         state.enabled = value == true
+        log("autoplay %s", state.enabled and "enabled" or "disabled")
     elseif id == "llm_url" then
         state.llm_url = value
         save_llm_config()

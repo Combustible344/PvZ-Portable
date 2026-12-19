@@ -1108,6 +1108,44 @@ namespace
 					aEvents.push_back(std::move(anEvent));
 				}
 			}
+			else if (aType == "log")
+			{
+				const std::string aId = ReadString("id");
+				float aHeight = 110.0f;
+				lua_getfield(aLua, -1, "height");
+				if (lua_isnumber(aLua, -1))
+					aHeight = static_cast<float>(lua_tonumber(aLua, -1));
+				lua_pop(aLua, 1);
+				std::vector<std::string> aLines;
+				lua_getfield(aLua, -1, "lines");
+				if (lua_istable(aLua, -1))
+				{
+					const int aLineCount = static_cast<int>(lua_rawlen(aLua, -1));
+					aLines.reserve(static_cast<size_t>(aLineCount));
+					for (int aLineIndex = 1; aLineIndex <= aLineCount; ++aLineIndex)
+					{
+						lua_rawgeti(aLua, -1, aLineIndex);
+						if (lua_isstring(aLua, -1))
+						{
+							size_t aLength = 0;
+							const char* aText = lua_tolstring(aLua, -1, &aLength);
+							aLines.emplace_back(aText, aLength);
+						}
+						lua_pop(aLua, 1);
+					}
+				}
+				lua_pop(aLua, 1);
+				if (ImGui::BeginChild(aId.c_str(), ImVec2(0.0f, aHeight), ImGuiChildFlags_Borders,
+					ImGuiWindowFlags_AlwaysVerticalScrollbar | ImGuiWindowFlags_HorizontalScrollbar))
+				{
+					if (aLines.empty())
+						ImGui::TextUnformatted("(no log yet)");
+					for (const std::string& aLine : aLines)
+						ImGui::TextUnformatted(aLine.c_str());
+					ImGui::SetScrollY(ImGui::GetScrollMaxY());
+				}
+				ImGui::EndChild();
+			}
 			else if (!aType.empty())
 			{
 				ImGui::Text("Unsupported control: %s", aType.c_str());
