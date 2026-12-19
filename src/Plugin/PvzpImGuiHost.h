@@ -1,4 +1,5 @@
 #pragma once
+#include <string_view>
 
 namespace Sexy
 {
@@ -24,4 +25,10 @@ namespace PvzpImGuiHost
 	void OnMouseButton(int theButton, bool theDown);
 	void OnMouseWheel(float theDelta);
 	void OnMouseLeave();
+
+	// Keyboard forwarding for edits in the script-manager layout.
+	bool IsCapturingText();
+	bool OnKeyDown(int theKey, unsigned int theModifiers);
+	bool OnKeyUp(int theKey, unsigned int theModifiers);
+	bool OnTextInput(std::string_view theText);
 }

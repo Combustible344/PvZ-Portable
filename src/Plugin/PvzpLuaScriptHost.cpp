@@ -23,6 +23,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -823,6 +824,8 @@ namespace
 		std::string mId;
 		bool mHasBool = false;
 		bool mBool = false;
+		bool mHasString = false;
+		std::string mString;
 	};
 
 	void DrawScriptUi(ScriptInstance& theScript)
@@ -911,6 +914,30 @@ namespace
 				if (ImGui::Button(aLabel.c_str()))
 					aEvents.push_back({ aId, false, false });
 			}
+			else if (aType == "input")
+			{
+				const std::string aId = ReadString("id");
+				std::string aLabel = ReadString("label");
+				if (aLabel.empty())
+					aLabel = aId;
+				std::string aValue = ReadString("value");
+				bool aPassword = false;
+				lua_getfield(aLua, -1, "password");
+				aPassword = lua_toboolean(aLua, -1) != 0;
+				lua_pop(aLua, 1);
+				char aBuffer[2048] = {};
+				const size_t aCopyLength = std::min(aValue.size(), sizeof(aBuffer) - 1);
+				std::memcpy(aBuffer, aValue.data(), aCopyLength);
+				const ImGuiInputTextFlags aFlags = aPassword ? ImGuiInputTextFlags_Password : 0;
+				if (ImGui::InputText(aLabel.c_str(), aBuffer, sizeof(aBuffer), aFlags))
+				{
+					ScriptUiEvent anEvent;
+					anEvent.mId = aId;
+					anEvent.mHasString = true;
+					anEvent.mString = aBuffer;
+					aEvents.push_back(std::move(anEvent));
+				}
+			}
 			else if (!aType.empty())
 			{
 				ImGui::Text("Unsupported control: %s", aType.c_str());
@@ -930,7 +957,12 @@ namespace
 			}
 			lua_pushlstring(aLua, anEvent.mId.data(), anEvent.mId.size());
 			int anArgCount = 1;
-			if (anEvent.mHasBool)
+			if (anEvent.mHasString)
+			{
+				lua_pushlstring(aLua, anEvent.mString.data(), anEvent.mString.size());
+				anArgCount = 2;
+			}
+			else if (anEvent.mHasBool)
 			{
 				lua_pushboolean(aLua, anEvent.mBool ? 1 : 0);
 				anArgCount = 2;

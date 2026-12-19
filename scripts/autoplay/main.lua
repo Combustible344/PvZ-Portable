@@ -82,7 +82,42 @@ local WALL_COL = 7
 local state = {
     warned = {},
     enabled = true,
+    llm_url = "https://api.openai.com/v1",
+    llm_model = "",
+    llm_api_key = "",
 }
+
+local function load_llm_config()
+    local aFile = io.open(pvz.script_dir .. "/llm_config.txt", "r")
+    if aFile == nil then
+        return
+    end
+    for aLine in aFile:lines() do
+        local aKey, aValue = aLine:match("^(%w+)=(.*)$")
+        if aKey == "url" then
+            state.llm_url = aValue
+        elseif aKey == "model" then
+            state.llm_model = aValue
+        elseif aKey == "api_key" then
+            state.llm_api_key = aValue
+        end
+    end
+    aFile:close()
+end
+
+local function save_llm_config()
+    local aFile = io.open(pvz.script_dir .. "/llm_config.txt", "w")
+    if aFile == nil then
+        pvz.log("[autoplay] cannot write llm_config.txt")
+        return
+    end
+    aFile:write("url=" .. state.llm_url .. "\n")
+    aFile:write("model=" .. state.llm_model .. "\n")
+    aFile:write("api_key=" .. state.llm_api_key .. "\n")
+    aFile:close()
+end
+
+load_llm_config()
 
 local function log(fmt, ...)
     pvz.log("[autoplay] " .. string.format(fmt, ...))
@@ -484,6 +519,11 @@ function ui_layout()
     end
 
     items[#items + 1] = { type = "separator" }
+    items[#items + 1] = { type = "text", text = "Cloud LLM (OpenAI-compatible)" }
+    items[#items + 1] = { type = "input", id = "llm_url", label = "Base URL", value = state.llm_url }
+    items[#items + 1] = { type = "input", id = "llm_model", label = "Model", value = state.llm_model }
+    items[#items + 1] = { type = "input", id = "llm_api_key", label = "API key", value = state.llm_api_key, password = true }
+    items[#items + 1] = { type = "separator" }
     items[#items + 1] = {
         type = "checkbox",
         id = "enabled",
@@ -496,5 +536,14 @@ end
 function on_ui_event(id, value)
     if id == "enabled" then
         state.enabled = value == true
+    elseif id == "llm_url" then
+        state.llm_url = value
+        save_llm_config()
+    elseif id == "llm_model" then
+        state.llm_model = value
+        save_llm_config()
+    elseif id == "llm_api_key" then
+        state.llm_api_key = value
+        save_llm_config()
     end
 end

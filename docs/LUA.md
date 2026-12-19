@@ -109,16 +109,18 @@ end
 ```
 
 Supported control types are `text` (`text`), `separator`, `checkbox` (`id`,
-`label`, `value`) and `button` (`id`, `label`). A changed checkbox calls
-`on_ui_event(id, value)`; a pressed button calls `on_ui_event(id)`. The layout
-is rebuilt while its tab is visible, so return values that reflect current
-state.
+`label`, `value`), `button` (`id`, `label`) and `input` (`id`, `label`,
+`value`, optional `password = true`). A changed checkbox calls
+`on_ui_event(id, value)`; a pressed button calls `on_ui_event(id)`; an edited
+input calls `on_ui_event(id, text)`. The layout is rebuilt while its tab is
+visible, so return values that reflect current state.
 
 The manager is drawn with Dear ImGui 1.92.7-docking using the game's existing
 `Graphics::DrawTrianglesTex` path. Mouse/touch and wheel events are forwarded
 before the game's widget system; while the pointer is over the manager, game
-clicks behind it are blocked. Keyboard and gamepad input are not forwarded to
-ImGui in this version. ImGui's default font only contains Latin glyphs;
+clicks behind it are blocked. Keyboard text input (plus basic editing keys)
+is forwarded while an `input` control has focus; gamepad input is not.
+ImGui's default font only contains Latin glyphs;
 Chinese labels need a font added to the atlas. No `imgui.ini` or ImGui log file
 is written.
 

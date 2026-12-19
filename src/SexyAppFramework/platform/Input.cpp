@@ -615,6 +615,11 @@ bool SexyAppBase::ProcessDeferredMessages()
 			case PlatformEventType::KeyDown:
 			{
 				mLastUserInputTick = mLastTimerTime;
+				if (PvzpImGuiHost::OnKeyDown(event.key, event.modifiers))
+				{
+					mHasPendingDraw = true;
+					break;
+				}
 
 				if (mAllowAltEnter &&
 					!event.repeat &&
@@ -635,11 +640,21 @@ bool SexyAppBase::ProcessDeferredMessages()
 
 			case PlatformEventType::KeyUp:
 				mLastUserInputTick = mLastTimerTime;
+				if (PvzpImGuiHost::OnKeyUp(event.key, event.modifiers))
+				{
+					mHasPendingDraw = true;
+					break;
+				}
 				mWidgetManager->KeyUp(event.key);
 				break;
 
 			case PlatformEventType::TextInput:
 				mLastUserInputTick = mLastTimerTime;
+				if (PvzpImGuiHost::OnTextInput(std::string_view(event.text)))
+				{
+					mHasPendingDraw = true;
+					break;
+				}
 				mWidgetManager->KeyText(std::string_view(event.text));
 				break;
 

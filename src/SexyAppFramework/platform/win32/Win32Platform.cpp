@@ -58,6 +58,7 @@
 #undef CreateWindow
 
 #include "misc/Log.h"
+#include "Plugin/PvzpImGuiHost.h"
 #include "platform/Platform.h"
 #include "sound/SoftwareAudio.h"
 
@@ -548,7 +549,7 @@ LRESULT Win32PlatformBackend::Impl::HandleMessage(HWND theWindow, UINT theMessag
 		case WM_CHAR:
 		case WM_IME_CHAR:
 		{
-			if (textInputActive && theWParam >= 0x20 && theWParam != 0x7F)
+			if ((textInputActive || PvzpImGuiHost::IsCapturingText()) && theWParam >= 0x20 && theWParam != 0x7F)
 			{
 				PlatformEvent anEvent;
 				anEvent.type = PlatformEventType::TextInput;
