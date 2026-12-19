@@ -8,6 +8,9 @@ namespace PvzpLuaScriptHost
 	// and script.json; changed files are reloaded automatically.
 	void Initialize();
 	void Tick();
+	// Rebuilds the ImGui frame with the latest mouse state immediately before
+	// the game draws, rather than waiting for the next script tick.
+	void RenderImGui();
 	void Shutdown();
 
 	// Stops the Lua VM completely (closes every script state and the manager

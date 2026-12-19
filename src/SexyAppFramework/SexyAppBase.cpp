@@ -82,6 +82,7 @@
 #include "platform/GamepadFocus.h"
 #include "platform/Platform.h"
 #include "Plugin/PvzpImGuiHost.h"
+#include "Plugin/PvzpLuaScriptHost.h"
 
 using namespace Sexy;
 
@@ -1359,6 +1360,10 @@ bool SexyAppBase::DrawDirtyStuff()
 	}
 	if (mWidgetManager->mImage != nullptr)
 	{
+		// ImGui input is forwarded before the game's widget system. Rebuild the
+		// ImGui frame only now, at draw time, so drags use the newest mouse
+		// position instead of waiting for another game logic tick.
+		PvzpLuaScriptHost::RenderImGui();
 		Graphics anOverlayGraphics(mWidgetManager->mImage);
 		anOverlayGraphics.Translate(-mWidgetManager->mMouseDestRect.mX, -mWidgetManager->mMouseDestRect.mY);
 		PvzpImGuiHost::RenderOverlay(anOverlayGraphics);
