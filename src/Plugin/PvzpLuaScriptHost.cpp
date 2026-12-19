@@ -792,6 +792,22 @@ namespace
 		}
 		lua_setglobal(theLua, "pvz");
 
+		const struct { const char* mName; GameScenes mValue; } aSceneConstants[] = {
+			{ "SCENE_LOADING", GameScenes::SCENE_LOADING },
+			{ "SCENE_MENU", GameScenes::SCENE_MENU },
+			{ "SCENE_LEVEL_INTRO", GameScenes::SCENE_LEVEL_INTRO },
+			{ "SCENE_PLAYING", GameScenes::SCENE_PLAYING },
+			{ "SCENE_ZOMBIES_WON", GameScenes::SCENE_ZOMBIES_WON },
+			{ "SCENE_AWARD", GameScenes::SCENE_AWARD },
+			{ "SCENE_CREDIT", GameScenes::SCENE_CREDIT },
+			{ "SCENE_CHALLENGE", GameScenes::SCENE_CHALLENGE },
+		};
+		for (const auto& aConstant : aSceneConstants)
+		{
+			lua_pushinteger(theLua, static_cast<lua_Integer>(aConstant.mValue));
+			lua_setglobal(theLua, aConstant.mName);
+		}
+
 		lua_pushcfunction(theLua, &LuaLog);
 		lua_setglobal(theLua, "print");
 
@@ -1193,16 +1209,19 @@ namespace
 					}
 				}
 				lua_pop(aLua, 1);
-				if (ImGui::BeginChild(aId.c_str(), ImVec2(0.0f, aHeight), ImGuiChildFlags_Borders,
-					ImGuiWindowFlags_AlwaysVerticalScrollbar | ImGuiWindowFlags_HorizontalScrollbar))
+				std::string aLogText;
+				for (auto aLine = aLines.rbegin(); aLine != aLines.rend(); ++aLine)
 				{
-					if (aLines.empty())
-						ImGui::TextUnformatted("(no log yet)");
-					for (const std::string& aLine : aLines)
-						ImGui::TextUnformatted(aLine.c_str());
-					ImGui::SetScrollY(ImGui::GetScrollMaxY());
+					aLogText += *aLine;
+					aLogText += '\n';
 				}
-				ImGui::EndChild();
+				if (aLogText.empty())
+					aLogText = "(no log yet)";
+				std::vector<char> aBuffer(aLogText.begin(), aLogText.end());
+				aBuffer.push_back('\0');
+				const std::string aLabel = "##" + aId;
+				ImGui::InputTextMultiline(aLabel.c_str(), aBuffer.data(), aBuffer.size(),
+					ImVec2(ImGui::GetContentRegionAvail().x, aHeight), ImGuiInputTextFlags_ReadOnly);
 			}
 			else if (!aType.empty())
 			{

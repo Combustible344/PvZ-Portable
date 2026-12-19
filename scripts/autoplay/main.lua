@@ -556,6 +556,7 @@ function on_ui_event(id, value)
     if id == "enabled" then
         state.enabled = value == true
         state.llm_next_at = 0
+        state.llm_phase_log = nil
         if state.enabled then
             state.warned.llm_config = nil
         end
@@ -858,7 +859,7 @@ end
 local function execute_llm_action(aAction)
     local aOperation = aAction.op
     if aOperation == 'wait' then
-        return true, nil
+        return true, 'wait'
     elseif aOperation == 'pick' or aOperation == 'unpick' then
         local aSeed = resolve_seed(aAction.seed)
         if aSeed == nil then
@@ -920,6 +921,11 @@ local function execute_llm_action(aAction)
 end
 
 function llm_tick()
+    local aCurrentPhase = current_phase()
+    if state.enabled and aCurrentPhase ~= state.llm_phase_log then
+        log("PHASE %s", aCurrentPhase)
+        state.llm_phase_log = aCurrentPhase
+    end
     local aResult = pvz.llm_poll()
     if aResult ~= nil then
         local aNow = (pvz.app() or {}).app_counter or 0
@@ -1014,4 +1020,5 @@ function llm_tick()
     state.llm_request_seq = (state.llm_request_seq or 0) + 1
     state.llm_pending_phase = aPhase
     state.llm_last_request_at = aNow
+    log("REQ #%d %s %dB", state.llm_request_seq, aPhase, #aStateText)
 end
