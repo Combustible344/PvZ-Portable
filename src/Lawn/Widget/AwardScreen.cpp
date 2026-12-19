@@ -18,6 +18,8 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
+#include <algorithm>
+#include <cmath>
 #include <memory>
 
 #include "../Plant.h"
@@ -37,6 +39,11 @@
 #include "../../PvzpLib/PvzpCommon.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "AchievementsScreen.h"
+#include "graphics/MemoryImage.h"
+#include "platform/Gamepad.h"
+#include "platform/GamepadFocusFrame.inl"
+#include "platform/GamepadManager.h"
+#include "widget/WidgetManager.h"
 
 AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowingAchievements)
 {
@@ -418,6 +425,8 @@ void AwardScreen::Draw(Graphics* g)
 	int aFadeInAlpha = PvzpAnimateCurve(180, 0, mFadeInCounter, 255, 0, CURVE_LINEAR);
 	g->SetColor(IsPaperNote() ? Color(0, 0, 0, aFadeInAlpha) : Color(255, 255, 255, aFadeInAlpha));
 	g->FillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+
+	DrawGamepadFocus(g);
 }
 
 void AwardScreen::Update()
@@ -438,13 +447,260 @@ void AwardScreen::Update()
 		}
 	}
 
-	if (mApp->GetDialogCount() > 0) return;
+	if (mApp->GetDialogCount() > 0)
+	{
+		UpdateGamepad(nullptr);
+		return;
+	}
 	mStartButton->Update();
 	mMenuButton->Update();
 	mContinueButton->Update();
 	mApp->SetCursor(mStartButton->IsMouseOver() || mMenuButton->IsMouseOver() || mContinueButton->IsMouseOver() ? CURSOR_HAND : CURSOR_POINTER);
 	MarkDirty();
 	if (mFadeInCounter > 0) mFadeInCounter--;
+
+	const Sexy::GamepadState* aGamepadState = nullptr;
+	if (mApp->mGamepadManager != nullptr)
+		aGamepadState = mApp->mGamepadManager->GetPrimaryState();
+	UpdateGamepad(aGamepadState);
+}
+
+void AwardScreen::UpdateGamepad(const Sexy::GamepadState* theState)
+{
+	if (theState == nullptr)
+	{
+		mGamepadActive = false;
+		mGamepadSuppressUntilNeutral = false;
+		mGamepadSouthHeld = false;
+		mGamepadEastHeld = false;
+		mGamepadFocusActive = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+		mGamepadFocusTarget = -1;
+		return;
+	}
+
+	if (!mGamepadActive)
+	{
+		mGamepadActive = true;
+		mGamepadSuppressUntilNeutral = true;
+		mGamepadSouthHeld = false;
+		mGamepadEastHeld = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+	}
+
+	if (mApp->mWidgetManager != nullptr)
+	{
+		const int aMouseX = mApp->mWidgetManager->mLastMouseX;
+		const int aMouseY = mApp->mWidgetManager->mLastMouseY;
+		if (!mGamepadHasMouseSample)
+		{
+			mGamepadHasMouseSample = true;
+			mGamepadLastMouseX = aMouseX;
+			mGamepadLastMouseY = aMouseY;
+		}
+		else if (aMouseX != mGamepadLastMouseX || aMouseY != mGamepadLastMouseY)
+		{
+			mGamepadFocusActive = false;
+			mGamepadLastMouseX = aMouseX;
+			mGamepadLastMouseY = aMouseY;
+		}
+	}
+
+	const bool aSouth = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
+	const bool aEast = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
+	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
+	const bool aDpadUp = theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
+	const bool aDpadDown = theState->buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
+	const bool aDpadLeft = theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
+	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
+	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
+	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
+	const float aStickMagnitude = std::max(std::abs(aX), std::abs(aY));
+	const bool aNeutral = !aSouth && !aEast && !aBack
+		&& !aDpadUp && !aDpadDown && !aDpadLeft && !aDpadRight
+		&& aStickMagnitude <= 0.35f;
+
+	if (mGamepadSuppressUntilNeutral)
+	{
+		if (!aNeutral)
+			return;
+		mGamepadSuppressUntilNeutral = false;
+		mGamepadDirection = -1;
+		mGamepadStickDirection = -1;
+	}
+
+	const auto aIsFocusAvailable = [this](int theTarget)
+	{
+		const GameButton* aButton = nullptr;
+		if (theTarget == 0)
+			aButton = mStartButton.get();
+		else if (theTarget == 1)
+			aButton = mContinueButton.get();
+		else if (theTarget == 2)
+			aButton = mMenuButton.get();
+		return aButton != nullptr && !aButton->mDisabled && !aButton->mBtnNoDraw;
+	};
+	const auto aChooseDefaultFocus = [this, &aIsFocusAvailable]()
+	{
+		if (aIsFocusAvailable(0))
+			return 0;
+		if (aIsFocusAvailable(1))
+			return 1;
+		if (aIsFocusAvailable(2))
+			return 2;
+		return -1;
+	};
+
+	if (!aIsFocusAvailable(mGamepadFocusTarget))
+		mGamepadFocusTarget = aChooseDefaultFocus();
+
+	int aDirection = -1;
+	if (aDpadUp || aDpadDown || aDpadLeft || aDpadRight)
+	{
+		mGamepadStickDirection = -1;
+		if (aDpadUp)
+			aDirection = 0;
+		else if (aDpadRight)
+			aDirection = 1;
+		else if (aDpadDown)
+			aDirection = 2;
+		else
+			aDirection = 3;
+	}
+	else
+	{
+		if (mGamepadStickDirection < 0)
+		{
+			if (aStickMagnitude >= 0.55f)
+			{
+				if (std::abs(aX) >= std::abs(aY))
+					mGamepadStickDirection = aX > 0.0f ? 1 : 3;
+				else
+					mGamepadStickDirection = aY > 0.0f ? 0 : 2;
+			}
+		}
+		else if (aStickMagnitude <= 0.35f)
+		{
+			mGamepadStickDirection = -1;
+		}
+		else if (aStickMagnitude >= 0.55f)
+		{
+			if (std::abs(aX) >= std::abs(aY))
+				mGamepadStickDirection = aX > 0.0f ? 1 : 3;
+			else
+				mGamepadStickDirection = aY > 0.0f ? 0 : 2;
+		}
+		aDirection = mGamepadStickDirection;
+	}
+
+	if (aDirection != mGamepadDirection)
+	{
+		mGamepadDirection = aDirection;
+		if (aDirection >= 0)
+		{
+			int aTargets[3];
+			int aCount = 0;
+			if (aIsFocusAvailable(0))
+				aTargets[aCount++] = 0;
+			if (aIsFocusAvailable(1))
+				aTargets[aCount++] = 1;
+			if (aIsFocusAvailable(2))
+				aTargets[aCount++] = 2;
+			if (aCount > 0)
+			{
+				int aIndex = 0;
+				for (; aIndex < aCount; ++aIndex)
+				{
+					if (aTargets[aIndex] == mGamepadFocusTarget)
+						break;
+				}
+				if (aDirection == 0 || aDirection == 3)
+					aIndex = (aIndex + aCount - 1) % aCount;
+				else
+					aIndex = (aIndex + 1) % aCount;
+				mGamepadFocusTarget = aTargets[aIndex];
+				mGamepadFocusActive = true;
+			}
+		}
+	}
+
+	const bool aSouthPressed = aSouth && !mGamepadSouthHeld;
+	const bool aEastPressed = (aEast || aBack) && !mGamepadEastHeld;
+	mGamepadSouthHeld = aSouth;
+	mGamepadEastHeld = aEast || aBack;
+
+	if (aSouth || aEast || aBack || aDirection >= 0)
+		mGamepadFocusActive = true;
+
+	if (aSouthPressed && aIsFocusAvailable(mGamepadFocusTarget))
+	{
+		mApp->PlaySample(SOUND_TAP);
+		const int aTarget = mGamepadFocusTarget;
+		if (aTarget == 0)
+		{
+			StartButtonPressed();
+			return;
+		}
+		if (aTarget == 1)
+		{
+			AchievementsContinuePressed();
+			return;
+		}
+		if (aTarget == 2)
+		{
+			mApp->KillAwardScreen();
+			mApp->ShowGameSelector();
+			return;
+		}
+	}
+
+	if (aEastPressed && !mShowingAchievements)
+		KeyDown(KeyCode::KEYCODE_ESCAPE);
+}
+
+void AwardScreen::DrawGamepadFocus(Graphics* g)
+{
+	if (!mGamepadFocusActive || mGamepadFocusTarget < 0)
+		return;
+
+	const GameButton* aButton = nullptr;
+	if (mGamepadFocusTarget == 0)
+		aButton = mStartButton.get();
+	else if (mGamepadFocusTarget == 1)
+		aButton = mContinueButton.get();
+	else if (mGamepadFocusTarget == 2)
+		aButton = mMenuButton.get();
+	if (aButton == nullptr)
+		return;
+
+	Rect aRect(aButton->mX, aButton->mY, aButton->mWidth, aButton->mHeight);
+	if (aRect.mWidth <= 0 || aRect.mHeight <= 0)
+		return;
+
+	if (mGamepadFocusCornerImages[0] == nullptr)
+	{
+		for (size_t i = 0; i < mGamepadFocusCornerImages.size(); ++i)
+		{
+			std::array<uint32_t, static_cast<size_t>(kGamepadFocusCornerWidth) * kGamepadFocusCornerHeight> aPixels{};
+			std::copy_n(kGamepadFocusCornerPixels[i], aPixels.size(), aPixels.begin());
+			auto aImage = std::make_unique<MemoryImage>(mApp);
+			aImage->SetImageMode(true, true);
+			aImage->SetBits(aPixels.data(), kGamepadFocusCornerWidth, kGamepadFocusCornerHeight, true);
+			mGamepadFocusCornerImages[i] = std::move(aImage);
+		}
+	}
+
+	constexpr int kFocusMargin = 3;
+	const int aLeft = aRect.mX - kFocusMargin;
+	const int aTop = aRect.mY - kFocusMargin;
+	const int aRight = aRect.mX + aRect.mWidth + kFocusMargin;
+	const int aBottom = aRect.mY + aRect.mHeight + kFocusMargin;
+	g->DrawImage(mGamepadFocusCornerImages[0].get(), aLeft, aTop);
+	g->DrawImage(mGamepadFocusCornerImages[1].get(), aRight - kGamepadFocusCornerWidth, aTop);
+	g->DrawImage(mGamepadFocusCornerImages[2].get(), aLeft, aBottom - kGamepadFocusCornerHeight);
+	g->DrawImage(mGamepadFocusCornerImages[3].get(), aRight - kGamepadFocusCornerWidth, aBottom - kGamepadFocusCornerHeight);
 }
 
 void AwardScreen::KeyDown(KeyCode theKey)

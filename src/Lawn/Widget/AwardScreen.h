@@ -24,11 +24,13 @@
 
 #include "../../ConstEnums.h"
 #include "widget/Widget.h"
+#include <array>
 #include <memory>
 using namespace Sexy;
 
 class LawnApp;
 class GameButton;
+namespace Sexy { struct GamepadState; }
 
 class AchievementScreenItem {
 public:
@@ -61,6 +63,18 @@ public:
 	int									mAchievementAnimTime;	//+0xBC
 	bool								mShowingAchievements;	//+0xD8
 	std::vector<AchievementScreenItem>	mAchievementItems;		//+0xC0
+	int									mGamepadFocusTarget = -1;
+	bool								mGamepadActive = false;
+	bool								mGamepadSuppressUntilNeutral = false;
+	bool								mGamepadSouthHeld = false;
+	bool								mGamepadEastHeld = false;
+	bool								mGamepadFocusActive = false;
+	bool								mGamepadHasMouseSample = false;
+	int									mGamepadDirection = -1;
+	int									mGamepadStickDirection = -1;
+	int									mGamepadLastMouseX = 0;
+	int									mGamepadLastMouseY = 0;
+	std::array<std::unique_ptr<Image>, 4> mGamepadFocusCornerImages;
 
 public:
 	AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowingAchievements = false);
@@ -72,6 +86,8 @@ public:
 	void				DrawAwardSeed(Graphics* g);
 	void				Draw(Graphics* g) override;
 	void				Update() override;
+	void				UpdateGamepad(const Sexy::GamepadState* theState);
+	void				DrawGamepadFocus(Graphics* g);
 	void				AddedToManager(WidgetManager* theWidgetManager) override { Widget::AddedToManager(theWidgetManager); }
 	void				RemovedFromManager(WidgetManager* theWidgetManager) override { Widget::RemovedFromManager(theWidgetManager); }
 	void				KeyDown(KeyCode theKey) override;
