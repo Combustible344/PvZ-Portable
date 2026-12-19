@@ -171,7 +171,9 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   the plant or zombie page, D-pad/left stick moves between available entries
   in that direction and immediately previews the focused entry; South/A has
   no extra action there. East/B or Back returns to the index, and from the
-  index closes the Almanac. Mouse operation remains available alongside.
+  index closes the Almanac. Focus uses the same four-corner `GamepadFocus`
+  frame as other controller focus targets. Mouse operation remains available
+  alongside.
 - **Zen Garden gamepad cursor:** the board cursor follows the actual
   `GetSpecialGridPlacements()` entries (32 on the greenhouse grid, eight
   scattered spots in Mushroom/Aquarium), using their 80x85 bounds. D-pad/left

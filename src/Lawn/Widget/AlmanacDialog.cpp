@@ -38,7 +38,9 @@
 #include "../System/ReanimationLawn.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "widget/WidgetManager.h"
+#include "graphics/MemoryImage.h"
 #include "platform/GamepadManager.h"
+#include "platform/GamepadFocusFrame.inl"
 #include "platform/Platform.h"
 
 bool gZombieDefeated[NUM_ZOMBIE_TYPES] = { false };
@@ -1034,11 +1036,28 @@ void AlmanacDialog::DrawGamepadFocus(Graphics* g)
 		return;
 	}
 
-	const Color aPreviousColor = g->GetColor();
-	g->SetColor(Color(255, 255, 0, 255));
-	g->DrawRect(aX - 3, aY - 3, aWidth + 6, aHeight + 6);
-	g->DrawRect(aX - 4, aY - 4, aWidth + 8, aHeight + 8);
-	g->SetColor(aPreviousColor);
+	if (mGamepadFocusCornerImages[0] == nullptr)
+	{
+		for (size_t i = 0; i < mGamepadFocusCornerImages.size(); ++i)
+		{
+			std::array<uint32_t, static_cast<size_t>(kGamepadFocusCornerWidth) * kGamepadFocusCornerHeight> aPixels{};
+			std::copy_n(kGamepadFocusCornerPixels[i], aPixels.size(), aPixels.begin());
+			auto aImage = std::make_unique<MemoryImage>(mApp);
+			aImage->SetImageMode(true, true);
+			aImage->SetBits(aPixels.data(), kGamepadFocusCornerWidth, kGamepadFocusCornerHeight, true);
+			mGamepadFocusCornerImages[i] = std::move(aImage);
+		}
+	}
+
+	constexpr int kFocusMargin = 3;
+	const int aLeft = aX - kFocusMargin;
+	const int aTop = aY - kFocusMargin;
+	const int aRight = aX + aWidth + kFocusMargin;
+	const int aBottom = aY + aHeight + kFocusMargin;
+	g->DrawImage(mGamepadFocusCornerImages[0].get(), aLeft, aTop);
+	g->DrawImage(mGamepadFocusCornerImages[1].get(), aRight - kGamepadFocusCornerWidth, aTop);
+	g->DrawImage(mGamepadFocusCornerImages[2].get(), aLeft, aBottom - kGamepadFocusCornerHeight);
+	g->DrawImage(mGamepadFocusCornerImages[3].get(), aRight - kGamepadFocusCornerWidth, aBottom - kGamepadFocusCornerHeight);
 }
 
 void AlmanacInitForPlayer()

@@ -46,6 +46,7 @@ class GameButton;
 class Reanimation;
 namespace Sexy
 {
+class Image;
 struct GamepadState;
 }
 
@@ -119,6 +120,7 @@ private:
 	bool					mGamepadSuppressUntilNeutral = false;
 	bool					mGamepadConfirmHeld = false;
 	bool					mGamepadBackHeld = false;
+	std::array<std::unique_ptr<Sexy::Image>, 4> mGamepadFocusCornerImages;
 	int						mGamepadDirection = -1;
 	int						mGamepadStickDirection = -1;
 	uint32_t				mGamepadNextRepeatTick = 0;
