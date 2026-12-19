@@ -40,8 +40,8 @@ adb push scripts/autoplay /sdcard/Android/data/io.github.wszqkzqk.pvzportable/fi
 The main-menu Options dialog has a native **Lua VM (ImGui)**
 checkbox. Unchecking it runs `on_unload`, closes the Lua state, stops
 ticking/reload checks and closes the Lua VM Manager window. Checking it again
-recreates the VM and reloads every script. The switch is on by default and
-lasts for the current run.
+recreates the VM and reloads every script. The switch is persisted in
+`lua_vm.cfg` in the app-data folder (on by default when the file is absent).
 
 ## `pvz` table
 
