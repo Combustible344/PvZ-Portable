@@ -17,11 +17,13 @@ deployment so no key needs to be entered again.
 
 - Enabled by default; the tab has a `Wisdom enabled` checkbox.
 - Outside Tree of Wisdom mode it does nothing and leaves the vanilla text alone.
-- The host calls `on_tree_wisdom_speech(talk_index, tree_size)` directly from
-  the C++ speech-start functions (`TreeOfWisdomBabble`,
-  `TreeOfWisdomGiveWisdom`, `TreeOfWisdomSayRepeat`). The script no longer
-  detects speech by comparing state in `on_tick`.
-- Each callback triggers **one request for one aphorism** through the
+- The C++ speech-start functions (`TreeOfWisdomBabble`,
+  `TreeOfWisdomGiveWisdom`, `TreeOfWisdomSayRepeat`) queue a
+  `tree_wisdom_speech` event. The script subscribes with
+  `pvz.on("tree_wisdom_speech", handler)` in `on_load` and removes it with
+  `pvz.off(token)` in `on_unload`; `on_tick` no longer detects speech by
+  comparing state.
+- Each event triggers **one request for one aphorism** through the
   asynchronous `pvz.http_start` / `pvz.http_poll` API. There is no prefetch
   pool and no quote cache on disk.
 - During the request the bubble shows `...`. The script calls
@@ -40,14 +42,15 @@ deployment so no key needs to be entered again.
 
 ## Host API
 
-`api_version = 6` adds `board.challenge.tree_mode`, `tree_speaking`,
+`api_version = 7` adds the generic event queue (`pvz.on`/`pvz.off`) and
+`board.challenge.tree_mode`, `tree_speaking`,
 `tree_talk_index` and `tree_size`, plus:
 
 - `pvz.set_tree_wisdom_text(text or nil)` - temporary speech-bubble override
   read only by the Tree of Wisdom draw path; `nil` restores the original string
 - `pvz.set_tree_wisdom_hold(true|false)` - pauses/resumes the Tree of Wisdom
   speech state countdown while waiting for one LLM response
-- Lua callback `on_tree_wisdom_speech(talk_index, tree_size)` - called
-  synchronously by the host at the start of each new Tree of Wisdom speech
+- `tree_wisdom_speech` event - queued by the host at the start of each new Tree
+  of Wisdom speech; payload `a = talk_index`, `b = tree_size`
 
 Original localization strings are never modified.

@@ -47,7 +47,7 @@ recreates the VM and reloads every script. The switch is persisted in
 
 Indices are zero-based, matching the game's slot and grid indices.
 
-- `pvz.api_version`: host API version (`6`). Scripts should check this before
+- `pvz.api_version`: host API version (`7`). Scripts should check this before
   relying on newer fields.
 - `pvz.app()`: `phase` (`chooser`, `dialog`, `playing`, `ended`, or `other`),
   `game_scene`, `game_mode`, `board_available`, `choosing_seeds`,
@@ -152,25 +152,59 @@ https:// URLs are accepted; redirects stop after 5 hops. Request body limit
 is 1 MiB and response body limit is 4 MiB. The Lua HTTP slot is independent
 from the LLM request slot, so both may be in flight at once.
 
-### Tree of Wisdom API (API v6)
+### Game event queue (API v7)
+
+Game code queues named events; `PvzpLuaScriptHost::Tick()` drains the queue at a
+safe point on the main thread and dispatches to subscribed Lua closures.
+`pvz.on(name, callback)` registers a callback and returns an integer token.
+`pvz.off(token)` unregisters it. Subscriptions are automatically removed when
+the script is reloaded, unloaded, disabled or closed. Handlers receive one
+table: `{ event = name, a = integer, b = integer, c = integer, d = integer }`.
+Callbacks run on the main thread; keep them short. A handler error marks that
+script as errored, just like an `on_tick` error. New subscriptions made inside
+a handler apply to future events. The queue holds up to 1024 events and each
+tick dispatches at most 1024 (to cap feedback loops).
+
+```lua
+local token = pvz.on("plant_added", function(e)
+    pvz.log(string.format("plant type=%d at %d,%d id=%d", e.a, e.b, e.c, e.d))
+end)
+-- later
+pvz.off(token)
+```
+
+Current event types and their integer fields:
+
+| event | a | b | c | d |
+| --- | --- | --- | --- | --- |
+| `tree_wisdom_speech` | talk index | tree size | - | - |
+| `level_start` | level | game mode | - | - |
+| `wave_start` | current wave index | num waves | - | - |
+| `plant_added` | seed type | col | row | plant id |
+| `zombie_spawned` | zombie type | row | from wave | zombie id |
+| `pause_changed` | paused (1/0) | - | - | - |
+| `dialog_opened` | dialog id | is modal (1/0) | - | - |
+| `dialog_closed` | dialog id | - | - | - |
+
+### Tree of Wisdom API (API v7)
 
 `pvz.board().challenge` additionally exposes `tree_mode`, `tree_speaking`,
 `tree_talk_index`, and `tree_size`. `pvz.set_tree_wisdom_text(text)` sets a
 temporary replacement for the Tree of Wisdom speech-bubble text; `nil` clears
 it and restores the original `[TREE_OF_WISDOM_n]` string. The override field
-is never persisted in saves.
+is never persisted in saves. `pvz.set_tree_wisdom_hold(true|false)` pauses or
+resumes the Tree of Wisdom speech countdown.
 
-The host calls the optional Lua callback `on_tree_wisdom_speech(talk_index, tree_size)`
-directly from `TreeOfWisdomBabble`, `TreeOfWisdomGiveWisdom`, and
-`TreeOfWisdomSayRepeat` when a new speech starts, so no on_tick state
-comparison is needed for triggering. [`scripts/wisdom`](../scripts/wisdom/main.lua)
-uses this callback: each new Tree of Wisdom speech triggers exactly one
-request for one original English aphorism through `pvz.http_start`. While waiting, the bubble shows
-`...` and its countdown is held with `pvz.set_tree_wisdom_hold(true)`; on the
-response the script sets the generated text, releases the hold, and restores
-the vanilla text when the speech ends, the script is disabled, or the script
-is unloaded. There is no background prefetch or quote cache. See
-[WISDOM.md](WISDOM.md) for details.
+The host queues `tree_wisdom_speech` directly from `TreeOfWisdomBabble`,
+`TreeOfWisdomGiveWisdom`, and `TreeOfWisdomSayRepeat`, so scripts subscribe to
+the same generic event bus as every other event; no `on_tick` state comparison
+is needed for triggering. [`scripts/wisdom`](../scripts/wisdom/main.lua) uses
+`pvz.on("tree_wisdom_speech", ...)`: each event triggers exactly one request
+for one original English aphorism through `pvz.http_start`. While waiting, the
+bubble shows `...` and its countdown is held; on the response the script sets
+the generated text, releases the hold, and restores the vanilla text when the
+speech ends, the script is disabled, or the script is unloaded. There is no
+background prefetch or quote cache. See [WISDOM.md](WISDOM.md) for details.
 
 `use_seed` goes through `SeedPacket::MouseDown` and
 `Board::MouseDownWithPlant`: it respects sun, cooldowns, terrain, Lily Pad /

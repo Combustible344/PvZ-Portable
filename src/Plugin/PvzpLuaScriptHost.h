@@ -22,8 +22,8 @@ namespace PvzpLuaScriptHost
 	void UnloadAllScripts();
 	void ReloadAllScripts();
 
-	// Called by Challenge when the Tree of Wisdom starts a new speech line.
-	void NotifyTreeOfWisdomSpeech(int theTalkIndex, int theTreeSize);
+	// Queue a game event for Lua subscribers registered with pvz.on().
+	void EmitEvent(const char* theName, int theA = 0, int theB = 0, int theC = 0, int theD = 0);
 }
 
 #endif

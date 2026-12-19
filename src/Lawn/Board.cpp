@@ -41,6 +41,7 @@
 #include "MessageWidget.h"
 #include "LawnCommon.h"
 #include "../PvzpLib/PvzpLog.h"
+#include "../Plugin/PvzpLuaScriptHost.h"
 #include "FileSystem.h"
 #include "../LawnApp.h"
 #include "../Resources.h"
@@ -2132,10 +2133,12 @@ Plant* Board::AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedTyp
 	if (!Plant::IsFlying(theSeedType) && !aIsFungi) {
 		mMushroomAndCoffeeBeansOnly = false;
 	}
-	if (aIsFungi) {
-		mMushroomsUsed = true;
-	}
+if (aIsFungi) {
+	mMushroomsUsed = true;
+}
 
+	PvzpLuaScriptHost::EmitEvent("plant_added", static_cast<int>(theSeedType), theGridX, theGridY,
+		static_cast<int>(mPlants.DataArrayGetID(aPlant)));
 	return aPlant;
 }
 
@@ -2660,6 +2663,8 @@ Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
 			mZombies.DataArrayAlloc()->ZombieInitialize(theRow, ZombieType::ZOMBIE_BOBSLED, false, aZombie, theFromWave);
 		}
 	}
+	PvzpLuaScriptHost::EmitEvent("zombie_spawned", static_cast<int>(theZombieType), theRow,
+		theFromWave, static_cast<int>(mZombies.DataArrayGetID(aZombie)));
 	return aZombie;
 }
 
@@ -4699,6 +4704,7 @@ void Board::Pause(bool thePause)
 	{
 		TryToSaveGame();
 	}
+	PvzpLuaScriptHost::EmitEvent("pause_changed", thePause ? 1 : 0);
 }
 
 int Board::GetGraveStonesCount()
@@ -4927,6 +4933,7 @@ int Board::TotalZombiesHealthInWave(int theWaveIndex)
 
 void Board::SpawnZombieWave()
 {
+	PvzpLuaScriptHost::EmitEvent("wave_start", mCurrentWave, mNumWaves);
 	mChallenge->SpawnZombieWave();
 	if (mApp->IsBungeeBlitzLevel())
 	{
