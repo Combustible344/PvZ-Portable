@@ -265,6 +265,8 @@ $env:PVZP_RENDER_BACKEND = 'd3d11'; .\pvz-portable.exe
 
 See [docs/RENDERING.md](docs/RENDERING.md) for the layering, backend interface, and guidance for adding another backend.
 
+For D3D11 latency comparison, set `PVZP_D3D11_VSYNC=0` to use `Present(0, 0)` instead of the default VSync-on `Present(1, 0)`.
+
 [^1]: `DO_FIX_BUGS` currently includes the following adjustments:
     - Fix Bungee Zombie duplicate sun/item drop in *I, Zombie* mode.
     - Make mind-controlled Gargantuars smash enemy zombies instead of plants, smash vases in *Scary Potter* mode, and throw mind-controlled Imps (with corrected scale, health, and direction).
