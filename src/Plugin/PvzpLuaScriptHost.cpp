@@ -1214,7 +1214,7 @@ namespace
 		lua_pop(theLua, 1);
 
 		lua_newtable(theLua);
-		lua_pushinteger(theLua, 5);
+		lua_pushinteger(theLua, 6);
 		lua_setfield(theLua, -2, "api_version");
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");
@@ -1863,6 +1863,38 @@ namespace PvzpLuaScriptHost
 			return;
 
 		TickInternal();
+	}
+
+	void NotifyTreeOfWisdomSpeech(int theTalkIndex, int theTreeSize)
+	{
+		if (gShuttingDown || !gVmEnabled || gScriptsUnloaded)
+			return;
+		for (ScriptInstance& aScript : gScripts)
+		{
+			if (aScript.mLua == nullptr || aScript.mError)
+				continue;
+			lua_State* aLua = aScript.mLua;
+			lua_getglobal(aLua, "on_tree_wisdom_speech");
+			if (!lua_isfunction(aLua, -1))
+			{
+				lua_pop(aLua, 1);
+				continue;
+			}
+			lua_pushinteger(aLua, theTalkIndex);
+			lua_pushinteger(aLua, theTreeSize);
+			ArmInstructionBudget();
+			ScriptInstance* aPreviousCallingScript = gCallingScript;
+			gCallingScript = &aScript;
+			const int aResult = lua_pcall(aLua, 2, 0, 0);
+			gCallingScript = aPreviousCallingScript;
+			if (aResult != LUA_OK)
+			{
+				SetLuaError("on_tree_wisdom_speech", aLua);
+				aScript.mError = true;
+			}
+			if (aScript.mReloadRequested)
+				gReloadCheckScheduled = true;
+		}
 	}
 
 	void RenderImGui()

@@ -47,7 +47,7 @@ recreates the VM and reloads every script. The switch is persisted in
 
 Indices are zero-based, matching the game's slot and grid indices.
 
-- `pvz.api_version`: host API version (`5`). Scripts should check this before
+- `pvz.api_version`: host API version (`6`). Scripts should check this before
   relying on newer fields.
 - `pvz.app()`: `phase` (`chooser`, `dialog`, `playing`, `ended`, or `other`),
   `game_scene`, `game_mode`, `board_available`, `choosing_seeds`,
@@ -152,7 +152,7 @@ https:// URLs are accepted; redirects stop after 5 hops. Request body limit
 is 1 MiB and response body limit is 4 MiB. The Lua HTTP slot is independent
 from the LLM request slot, so both may be in flight at once.
 
-### Tree of Wisdom API (API v5)
+### Tree of Wisdom API (API v6)
 
 `pvz.board().challenge` additionally exposes `tree_mode`, `tree_speaking`,
 `tree_talk_index`, and `tree_size`. `pvz.set_tree_wisdom_text(text)` sets a
@@ -160,9 +160,12 @@ temporary replacement for the Tree of Wisdom speech-bubble text; `nil` clears
 it and restores the original `[TREE_OF_WISDOM_n]` string. The override field
 is never persisted in saves.
 
-The [`scripts/wisdom`](../scripts/wisdom/main.lua) script uses these fields:
-each new Tree of Wisdom speech triggers exactly one request for one original
-English aphorism through `pvz.http_start`. While waiting, the bubble shows
+The host calls the optional Lua callback `on_tree_wisdom_speech(talk_index, tree_size)`
+directly from `TreeOfWisdomBabble`, `TreeOfWisdomGiveWisdom`, and
+`TreeOfWisdomSayRepeat` when a new speech starts, so no on_tick state
+comparison is needed for triggering. [`scripts/wisdom`](../scripts/wisdom/main.lua)
+uses this callback: each new Tree of Wisdom speech triggers exactly one
+request for one original English aphorism through `pvz.http_start`. While waiting, the bubble shows
 `...` and its countdown is held with `pvz.set_tree_wisdom_hold(true)`; on the
 response the script sets the generated text, releases the hold, and restores
 the vanilla text when the speech ends, the script is disabled, or the script

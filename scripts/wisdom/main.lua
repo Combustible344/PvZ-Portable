@@ -10,8 +10,6 @@ local state = {
     pending = false,
     request_serial = 0,
     pending_talk_index = nil,
-    was_speaking = false,
-    last_talk_index = nil,
     awaiting_live = false,
     override_active = false,
     hold_active = false,
@@ -315,7 +313,6 @@ local function request_wisdom()
     end
     state.pending = true
     state.request_serial = state.request_serial + 1
-    state.pending_talk_index = state.last_talk_index
     log("REQ #%d", state.request_serial)
     return true
 end
@@ -334,8 +331,7 @@ end
 
 local function clear_live()
     release_wait()
-    state.was_speaking = false
-    state.last_talk_index = nil
+    state.pending_talk_index = nil
 end
 
 local function finish_without_quote()
@@ -346,11 +342,15 @@ end
 
 local function handle_http_result(aResult)
     state.pending = false
-    if not state.enabled or not state.awaiting_live
-        or state.pending_talk_index ~= state.last_talk_index then
+    local aBoard = pvz.board()
+    local aChallenge = aBoard ~= nil and aBoard.challenge or nil
+    local aSameSpeech = aChallenge ~= nil and aChallenge.tree_speaking == true
+        and aChallenge.tree_talk_index == state.pending_talk_index
+    if not state.enabled or not state.awaiting_live or not aSameSpeech then
         if state.hold_active or state.override_active then
             release_wait()
         end
+        state.pending_talk_index = nil
         return
     end
     if not aResult.ok then
@@ -390,6 +390,24 @@ function on_unload()
     if state.pending then
         pvz.http_poll()
         state.pending = false
+    end
+end
+
+function on_tree_wisdom_speech(aTalkIndex, aTreeSize)
+    state.tree_mode = true
+    state.tree_speaking = true
+    state.tree_size = aTreeSize or state.tree_size
+    if not state.enabled or state.pending then
+        return
+    end
+    state.pending_talk_index = aTalkIndex
+    state.awaiting_live = true
+    pvz.set_tree_wisdom_text('...')
+    state.override_active = true
+    pvz.set_tree_wisdom_hold(true)
+    state.hold_active = true
+    if not request_wisdom() then
+        finish_without_quote()
     end
 end
 
@@ -447,31 +465,13 @@ function on_tick()
     state.tree_speaking = state.tree_mode and aChallenge.tree_speaking == true
 
     if not state.enabled or not state.tree_mode then
-        if state.was_speaking or state.awaiting_live or state.override_active or state.hold_active then
+        if state.awaiting_live or state.override_active or state.hold_active then
             clear_live()
         end
         return
     end
 
-    if state.tree_speaking then
-        local aNewSpeech = not state.was_speaking
-            or state.last_talk_index ~= aChallenge.tree_talk_index
-        if aNewSpeech then
-            if state.pending then
-                return
-            end
-            state.was_speaking = true
-            state.last_talk_index = aChallenge.tree_talk_index
-            state.awaiting_live = true
-            pvz.set_tree_wisdom_text('...')
-            state.override_active = true
-            pvz.set_tree_wisdom_hold(true)
-            state.hold_active = true
-            if not request_wisdom() then
-                finish_without_quote()
-            end
-        end
-    elseif state.was_speaking or state.awaiting_live or state.override_active or state.hold_active then
+    if not state.tree_speaking and (state.awaiting_live or state.override_active or state.hold_active) then
         clear_live()
     end
 end
