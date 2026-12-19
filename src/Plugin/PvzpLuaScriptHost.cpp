@@ -11,6 +11,7 @@
 #include "Lawn/Projectile.h"
 #include "Lawn/SeedPacket.h"
 #include "Lawn/System/PlayerInfo.h"
+#include "Lawn/Widget/SeedChooserScreen.h"
 #include "Lawn/Zombie.h"
 #include "FileSystem.h"
 #include "PvzpLib/PvzpLog.h"
@@ -228,6 +229,7 @@ namespace
 		SetTableInteger(theLua, "game_scene", static_cast<lua_Integer>(aApp->mGameScene));
 		SetTableInteger(theLua, "game_mode", static_cast<lua_Integer>(aApp->mGameMode));
 		SetTableBool(theLua, "board_available", aApp->mBoard != nullptr);
+		SetTableBool(theLua, "choosing_seeds", aApp->mSeedChooserScreen != nullptr);
 		SetTableInteger(theLua, "app_counter", static_cast<lua_Integer>(aApp->mAppCounter));
 		return 1;
 	}
@@ -496,6 +498,119 @@ namespace
 		return PushResult(theLua, nullptr);
 	}
 
+	int LuaGetChooser(lua_State* theLua)
+	{
+		LawnApp* aApp = GetApp();
+		SeedChooserScreen* aChooser = aApp != nullptr ? aApp->mSeedChooserScreen.get() : nullptr;
+		if (aChooser == nullptr || aApp->mBoard == nullptr || aApp->mBoard->mSeedBank == nullptr)
+		{
+			lua_pushnil(theLua);
+			return 1;
+		}
+		lua_createtable(theLua, 0, 8);
+		SetTableInteger(theLua, "need", aChooser->mNumSeedsToChoose);
+		SetTableInteger(theLua, "chosen", aChooser->mSeedsInBank);
+		SetTableBool(theLua, "busy", aChooser->mSeedsInFlight > 0);
+		lua_createtable(theLua, 0, 0);
+		int anIndex = 0;
+		for (int aSeed = 0; aSeed < NUM_SEED_TYPES; ++aSeed)
+		{
+			const ChosenSeed& aChoice = aChooser->mChosenSeeds[aSeed];
+			if (aChoice.mSeedState != SEED_IN_CHOOSER && aChoice.mSeedState != SEED_IN_BANK)
+				continue;
+			lua_createtable(theLua, 0, 2);
+			SetTableInteger(theLua, "seed", aSeed);
+			SetTableBool(theLua, "selected", aChoice.mSeedState == SEED_IN_BANK);
+			lua_rawseti(theLua, -2, ++anIndex);
+		}
+		lua_setfield(theLua, -2, "seeds");
+		return 1;
+	}
+
+	int LuaPickSeed(lua_State* theLua)
+	{
+		LawnApp* aApp = GetApp();
+		SeedChooserScreen* aChooser = aApp != nullptr ? aApp->mSeedChooserScreen.get() : nullptr;
+		const int aSeed = static_cast<int>(luaL_checkinteger(theLua, 1));
+		const bool aSelected = lua_isnoneornil(theLua, 2) || lua_toboolean(theLua, 2) != 0;
+		if (aChooser == nullptr || aApp->mBoard == nullptr || aApp->mBoard->mSeedBank == nullptr)
+			return PushResult(theLua, "not choosing seeds");
+		if (aSeed < 0 || aSeed >= NUM_SEED_TYPES)
+			return PushResult(theLua, "invalid seed type");
+		if (aChooser->mSeedsInFlight > 0)
+			return PushResult(theLua, "seed animation in progress");
+		ChosenSeed& aChoice = aChooser->mChosenSeeds[aSeed];
+		if (aSelected)
+		{
+			if (aChoice.mSeedState == SEED_IN_BANK)
+				return PushResult(theLua, nullptr);
+			if (aChoice.mSeedState != SEED_IN_CHOOSER)
+				return PushResult(theLua, "seed not available");
+			if (aChooser->mSeedsInBank >= aApp->mBoard->mSeedBank->mNumPackets)
+				return PushResult(theLua, "seed slots full");
+			aChooser->ClickedSeedInChooser(aChoice);
+			return PushResult(theLua, nullptr);
+		}
+		if (aChoice.mSeedState == SEED_IN_CHOOSER)
+			return PushResult(theLua, nullptr);
+		if (aChoice.mSeedState != SEED_IN_BANK)
+			return PushResult(theLua, "seed not selected");
+		aChooser->ClickedSeedInBank(aChoice);
+		return PushResult(theLua, nullptr);
+	}
+
+	int LuaStartLevel(lua_State* theLua)
+	{
+		LawnApp* aApp = GetApp();
+		SeedChooserScreen* aChooser = aApp != nullptr ? aApp->mSeedChooserScreen.get() : nullptr;
+		if (aChooser == nullptr || aApp->mBoard == nullptr)
+			return PushResult(theLua, "not choosing seeds");
+		if (aChooser->mSeedsInFlight > 0)
+			return PushResult(theLua, "seed animation in progress");
+		if (aChooser->mSeedsInBank < aChooser->mNumSeedsToChoose)
+			return PushResult(theLua, "not enough seeds chosen");
+		aChooser->OnStartButton();
+		return PushResult(theLua, nullptr);
+	}
+
+	int LuaShovel(lua_State* theLua)
+	{
+		Board* aBoard = GetMutableBoard();
+		const int aCol = static_cast<int>(luaL_checkinteger(theLua, 1));
+		const int aRow = static_cast<int>(luaL_checkinteger(theLua, 2));
+		if (aBoard == nullptr)
+			return PushResult(theLua, "no active playing board");
+		if (!aBoard->mShowShovel)
+			return PushResult(theLua, "shovel is not available");
+		if (aCol < 0 || aCol >= MAX_GRID_SIZE_X || aRow < 0 || aRow >= MAX_GRID_SIZE_Y)
+			return PushResult(theLua, "invalid grid cell");
+		bool aFound = false;
+		for (Plant* aPlant : aBoard->mPlants)
+		{
+			if (!aPlant->mDead && aPlant->mPlantCol == aCol && aPlant->mRow == aRow)
+			{
+				aFound = true;
+				break;
+			}
+		}
+		if (!aFound)
+			return PushResult(theLua, "no plant at cell");
+		const int anX = aBoard->GridToPixelX(aCol, aRow) + 40;
+		const int aY = aBoard->GridToPixelY(aCol, aRow) + 40;
+		aBoard->MouseDownWithTool(anX, aY, 1, CursorType::CURSOR_TYPE_SHOVEL);
+		return PushResult(theLua, nullptr);
+	}
+
+	int LuaPause(lua_State* theLua)
+	{
+		Board* aBoard = GetBoard();
+		if (aBoard == nullptr)
+			return PushResult(theLua, "no board");
+		const bool aPause = lua_toboolean(theLua, 1) != 0;
+		aBoard->Pause(aPause);
+		return PushResult(theLua, nullptr);
+	}
+
 	int LuaRequestReload(lua_State* theLua)
 	{
 		if (gCallingScript != nullptr)
@@ -554,6 +669,11 @@ namespace
 			{ "use_seed", &LuaUseSeed },
 			{ "can_plant", &LuaCanPlant },
 			{ "collect_drops", &LuaCollectDrops },
+			{ "chooser", &LuaGetChooser },
+			{ "pick_seed", &LuaPickSeed },
+			{ "start_level", &LuaStartLevel },
+			{ "shovel", &LuaShovel },
+			{ "pause", &LuaPause },
 			{ "reload", &LuaRequestReload },
 			{ "log", &LuaLog },
 		};
