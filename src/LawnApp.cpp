@@ -68,6 +68,7 @@
 #include "Lawn/System/ReanimationLawn.h"
 #include "Lawn/Widget/ChallengeScreen.h"
 #include "Lawn/Widget/NewOptionsDialog.h"
+#include "Plugin/PvzpLuaScriptHost.h"
 #include "Lawn/Widget/ZombatarTOS.h"
 #include "Lawn/Widget/SeedChooserScreen.h"
 #include "widget/WidgetManager.h"
@@ -1620,6 +1621,7 @@ void LawnApp::UpdateFrames()
 		mMusic->MusicUpdate();
 
 		CheckForGameEnd();
+		PvzpLuaScriptHost::Tick();
 	}
 }
 

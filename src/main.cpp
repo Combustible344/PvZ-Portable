@@ -20,6 +20,7 @@
  */
 
 #include "LawnApp.h"
+#include "Plugin/PvzpLuaScriptHost.h"
 #include "Resources.h"
 #include "PvzpLib/PvzpStringFile.h"
 #include "platform/Platform.h"
@@ -51,8 +52,10 @@ static int RunPvzGame(int argc, char** argv)
 	gLawnApp = new LawnApp();
 	gLawnApp->SetArgs(argc, argv);
 	gLawnApp->Init();
+	PvzpLuaScriptHost::Initialize();
 	gLawnApp->Start();
 #ifndef __EMSCRIPTEN__
+	PvzpLuaScriptHost::Shutdown();
 	gLawnApp->Shutdown();
 	delete gLawnApp;
 	gLawnApp = nullptr;

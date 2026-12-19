@@ -81,6 +81,7 @@
 #include "platform/GamepadManager.h"
 #include "platform/GamepadFocus.h"
 #include "platform/Platform.h"
+#include "Plugin/PvzpImGuiHost.h"
 
 using namespace Sexy;
 
@@ -1355,6 +1356,12 @@ bool SexyAppBase::DrawDirtyStuff()
 		Graphics aFocusGraphics(mWidgetManager->mImage);
 		aFocusGraphics.Translate(-mWidgetManager->mMouseDestRect.mX, -mWidgetManager->mMouseDestRect.mY);
 		mGamepadFocus->DrawOverlay(aFocusGraphics);
+	}
+	if (mWidgetManager->mImage != nullptr)
+	{
+		Graphics anOverlayGraphics(mWidgetManager->mImage);
+		anOverlayGraphics.Translate(-mWidgetManager->mMouseDestRect.mX, -mWidgetManager->mMouseDestRect.mY);
+		PvzpImGuiHost::RenderOverlay(anOverlayGraphics);
 	}
 	mIsDrawing = false;
 
