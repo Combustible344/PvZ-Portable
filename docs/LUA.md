@@ -47,7 +47,7 @@ recreates the VM and reloads every script. The switch is persisted in
 
 Indices are zero-based, matching the game's slot and grid indices.
 
-- `pvz.api_version`: host API version (`1`). Scripts should check this before
+- `pvz.api_version`: host API version (`2`). Scripts should check this before
   relying on newer fields.
 - `pvz.app()`: `phase` (`chooser`, `dialog`, `playing`, `ended`, or `other`),
   `game_scene`, `game_mode`, `board_available`, `choosing_seeds`,
@@ -80,6 +80,43 @@ Indices are zero-based, matching the game's slot and grid indices.
   `pvz.llm_poll()` returns `nil` or `{ ok, status, body, error }`.
 - `pvz.reload()` → requests a reload after the current callback
 - `pvz.log(...)`, `print(...)` → the game log prefixed with `[lua]`
+
+### API v2 additions
+
+- `pvz.board()` now also includes stage properties (`row_count`, `is_night`,
+  `has_pool`, `has_fog`, `has_roof`, `has_gravestones`, `has_conveyor`,
+  `has_progress_meter`, `is_final_survival_stage`, `final_boss_killed`,
+  `award_spawned`), timers (`sun_countdown`, `suns_fallen`,
+  `zombie_countdown`, `huge_wave_countdown`, `zombie_health_to_next_wave`),
+  counts (`zombies_on_screen`, `gargantuar_count`, `untriggered_mowers`,
+  `survival_flags_completed`, `coins_collected`, `level_coins_collected`,
+  `plants_eaten`, `plants_shoveled`, `graves_cleared`), and `challenge` state
+  (`state`, `state_counter`, `survival_stage`, `conveyor_belt_counter`,
+  `score`, `grid_x`, `grid_y`, `scary_potter_pots`, `rain_counter`).
+- `pvz.player()` adds `name`, `id`, play time and new/unlock flags.
+- `pvz.plants()` adds attack/target/cooldown fields and boolean states
+  (`subclass`, `target_x`, `target_y`, `start_row`, `launch_counter`,
+  `launch_rate`, `shooting_counter`, `disappear_countdown`,
+  `do_special_countdown`, `blink_countdown`, `recently_eaten_countdown`,
+  `wake_up_counter`, `target_zombie_id`, `on_bungee_state`, `asleep`,
+  `on_board`, `squished`).
+- `pvz.zombies()` adds maximum health, helmets/shields, speed/altitude,
+  wave, status counters and flags (`body_max_health`, `helm_health_max`,
+  `shield_health_max`, `helm_type`, `shield_type`, `flying_health`,
+  `flying_max_health`, `from_wave`, `phase_counter`, `zombie_height`,
+  `chilled_counter`, `buttered_counter`, `ice_trap_counter`,
+  `target_plant_id`, `target_row`, `target_col`, `use_ladder_col`,
+  `is_eating`, `has_head`, `has_arm`, `has_object`, `in_pool`,
+  `on_high_ground`, `mind_controlled`, `vel_x`, `altitude`, `scale`).
+- `pvz.grid_items()`: graves, craters, ladders, brains, portals and other
+  board grid items.
+- `pvz.lawn_mowers()`, `pvz.projectiles()`, `pvz.coins()`: read-only
+  snapshots with type, state, position, counters and target/health fields.
+- `pvz.dialogs()`: current dialogs with `index`, `id`, `button_mode`,
+  `result`, `is_modal`, `header`, `lines`, `footer`, and visible `buttons`
+  (`id`, `label`).
+- `pvz.press_dialog_button(index, button_id?)`: safely presses only a visible
+  Yes/No button on the indexed dialog. Omitting `button_id` presses Yes.
 
 `use_seed` goes through `SeedPacket::MouseDown` and
 `Board::MouseDownWithPlant`: it respects sun, cooldowns, terrain, Lily Pad /
