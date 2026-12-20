@@ -204,8 +204,12 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   - In Whack a Zombie and Vasebreaker, West/X swings the hammer at the board
     cursor's cell. Whack a Zombie calls `Challenge::MouseDownWhackAZombie`
     (and its hammer reanimation is placed at the gamepad cell rather than the
-    resting mouse); Vasebreaker calls `Challenge::ScaryPotterMalletPot` for
-    the vase under the cursor. South/A remains the seed-slot action. In Whack
+    resting mouse; its animation also keeps updating when `mMouseIn` is false
+    in touch/gamepad-only Android sessions); Vasebreaker calls
+    `Challenge::ScaryPotterMalletPot` for
+    the vase under the cursor. East/B is ignored in Whack a Zombie so it never
+    enters the shovel-hold path or lets the hammer follow the last mouse
+    position. South/A remains the seed-slot action. In Whack
     a Zombie that includes picking a seed-bank packet while the resting cursor
     is the hammer. Both modes hide the seed bank until some sun has been
     collected, and LB/RB do not select cards that are still off-screen. In

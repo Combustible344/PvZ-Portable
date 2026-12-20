@@ -1668,7 +1668,16 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 		return;
 	}
 
-	if (aEast)
+	if (aEast && mBoard->mApp->IsWhackAZombieLevel())
+	{
+		// B has no board action in Whack a Zombie (the hammer is on X).
+		// Don't enter the generic shovel-hold path: while that branch is
+		// held it skips RefreshCursorVisuals, letting CursorObject::Update
+		// drag the hammer back to the last mouse/touch position.
+		mShovelHeld = false;
+		mShovelDigTriggered = false;
+	}
+	else if (aEast)
 	{
 		if (!mShovelHeld)
 		{

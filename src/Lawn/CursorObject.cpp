@@ -55,16 +55,20 @@ void CursorObject::Update()
 		return;
 	}
 
-	if (!mApp->mWidgetManager->mMouseIn)
-	{
-		mVisible = false;
-		return;
-	}
-
 	Reanimation* aCursorReanim = mApp->ReanimationTryToGet(mReanimCursorID);
 	if (aCursorReanim)
 	{
 		aCursorReanim->Update();
+	}
+
+	if (!mApp->mWidgetManager->mMouseIn)
+	{
+		// Android touch/gamepad sessions have no mouse inside the window.
+		// Keep the Whack a Zombie hammer animation advancing even though the
+		// mouse-driven visibility/position path below is skipped; the gamepad
+		// cursor supplies the visibility and position itself.
+		mVisible = false;
+		return;
 	}
 
 	mVisible = true;
