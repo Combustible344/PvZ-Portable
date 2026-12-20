@@ -86,6 +86,8 @@ public:
 	int32_t                 mCloudsCounter[6];
 	int32_t                 mChallengeGridX;
 	int32_t                 mChallengeGridY;
+	int32_t                 mGamepadTwistAnchorX;
+	int32_t                 mGamepadTwistAnchorY;
 	int32_t                 mScaryPotterPots;
 	int32_t                 mRainCounter;
 	int32_t                 mTreeOfWisdomTalkIndex;
@@ -131,6 +133,7 @@ public:
 	void         InitZombieWavesFromList(ZombieType* theZombieList, int theListLength);
 	void                    InitZombieWaves();
 	Rect         SlotMachineGetHandleRect();
+	bool                    SlotMachineTryPullLever();
 	void                    UpdateSlotMachine();
 	void                    DrawSlotMachine(Graphics* g);
 	int                    UpdateToolTip(int theX, int theY, const HitResult* theHitResult);

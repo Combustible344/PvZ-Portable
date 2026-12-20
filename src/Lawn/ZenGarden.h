@@ -96,6 +96,7 @@ public:
 	void                    PlantWatered(Plant* thePlant);
 	PottedPlantNeed         GetPlantsNeed(PottedPlant* thePottedPlant);
 	void                    MouseDownWithFeedingTool(int x, int y, CursorType theCursorType);
+	bool                    FeedChocolateToStinky();
 	void                    DrawPlantOverlay(Graphics* g, Plant* thePlant);
 	PottedPlant*            PottedPlantFromIndex(int32_t thePottedPlantIndex);
 	bool                    WasPlantNeedFulfilledToday(PottedPlant* thePottedPlant);

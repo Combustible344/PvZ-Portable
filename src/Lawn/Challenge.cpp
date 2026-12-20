@@ -34,6 +34,7 @@
 #include "../LawnApp.h"
 #include "../Resources.h"
 #include "CursorObject.h"
+#include "GamepadBoardCursor.h"
 #include "System/Music.h"
 #include "ToolTipWidget.h"
 #include "MessageWidget.h"
@@ -82,6 +83,8 @@ Challenge::Challenge()
 	mReanimChallenge = REANIMATIONID_NULL;
 	mChallengeGridX = 0;
 	mChallengeGridY = 0;
+	mGamepadTwistAnchorX = -1;
+	mGamepadTwistAnchorY = -1;
 	mScaryPotterPots = 0;
 	mBeghouledMatchesThisMove = 0;
 	mRainCounter = 0;
@@ -174,6 +177,8 @@ void Challenge::InitLevel()
 	{
 		mChallengeGridX = -1;
 		mChallengeGridY = -1;
+		mGamepadTwistAnchorX = -1;
+		mGamepadTwistAnchorY = -1;
 	}
 	if (mApp->mGameMode == GAMEMODE_TREE_OF_WISDOM)
 	{
@@ -1051,22 +1056,7 @@ int Challenge::MouseDown(int x, int y, int theClickCount, HitResult* theHitResul
 	if (mApp->IsSlotMachineLevel() && theHitResult->mObjectType == OBJECT_TYPE_SLOT_MACHINE_HANDLE &&
 		mBoard->mCursorObject->mCursorType == CURSOR_TYPE_NORMAL && mChallengeState == STATECHALLENGE_NORMAL)
 	{
-		if (mBoard->TakeSunMoney(25))
-		{
-			for (int i = 0; i < 3; i++)
-			{
-				mBoard->mSeedBank->mSeedPackets[i].SlotMachineStart();
-			}
-
-			mApp->ReanimationGet(mReanimChallenge)->PlayReanim("anim_pull", REANIM_PLAY_ONCE_AND_HOLD, 0, 36.0f);
-			mChallengeState = STATECHALLENGE_SLOT_MACHINE_ROLLING;
-			mBoard->SetTutorialState(TUTORIAL_SLOT_MACHINE_COMPLETED);
-			mBoard->ClearAdvice(ADVICE_NONE);
-
-			mSlotMachineRollCount++;
-			mApp->PlaySample(Sexy::SOUND_SLOT_MACHINE);
-		}
-
+		SlotMachineTryPullLever();
 		return true;
 	}
 
@@ -1094,6 +1084,33 @@ int Challenge::MouseDown(int x, int y, int theClickCount, HitResult* theHitResul
 	}
 
 	return false;
+}
+
+bool Challenge::SlotMachineTryPullLever()
+{
+	if (!mApp->IsSlotMachineLevel() || mBoard == nullptr || mBoard->mCursorObject == nullptr)
+		return false;
+	if (mBoard->mCursorObject->mCursorType != CURSOR_TYPE_NORMAL
+		|| mChallengeState != STATECHALLENGE_NORMAL)
+		return false;
+
+	if (mBoard->TakeSunMoney(25))
+	{
+		for (int i = 0; i < 3; i++)
+		{
+			mBoard->mSeedBank->mSeedPackets[i].SlotMachineStart();
+		}
+
+		mApp->ReanimationGet(mReanimChallenge)->PlayReanim("anim_pull", REANIM_PLAY_ONCE_AND_HOLD, 0, 36.0f);
+		mChallengeState = STATECHALLENGE_SLOT_MACHINE_ROLLING;
+		mBoard->SetTutorialState(TUTORIAL_SLOT_MACHINE_COMPLETED);
+		mBoard->ClearAdvice(ADVICE_NONE);
+
+		mSlotMachineRollCount++;
+		mApp->PlaySample(Sexy::SOUND_SLOT_MACHINE);
+	}
+
+	return true;
 }
 
 Rect Challenge::SlotMachineGetHandleRect()
@@ -1318,11 +1335,45 @@ void Challenge::UpdateBeghouled()
 
 	if (mApp->mGameMode == GAMEMODE_CHALLENGE_BEGHOULED_TWIST && mChallengeState == STATECHALLENGE_NORMAL)
 	{
-		if (BeghouledTwistSquareFromMouse(mApp->mWidgetManager->mLastMouseX, mApp->mWidgetManager->mLastMouseY, mChallengeGridX, mChallengeGridY))
+		BeghouledBoardState aBoardState;
+		LoadBeghouledBoardState(&aBoardState);
+
+		if (mBoard->mGamepadCursor != nullptr && mBoard->mGamepadCursor->IsUsingGamepad())
 		{
-			BeghouledBoardState aBoardState;
-			LoadBeghouledBoardState(&aBoardState);
-			if (!BeghouledTwistValidMove(mChallengeGridX, mChallengeGridY, &aBoardState))
+			// The board cursor can move over the whole grass. The twist
+			// overlay's top-left anchor is the cursor cell clamped into the
+			// range where a 2x2 block fits (last column 6, last row 3). On the
+			// last row/column the ring therefore still slides horizontally or
+			// vertically with the cursor instead of getting stuck.
+			const int aGridX = mBoard->mGamepadCursor->GetGridX();
+			const int aGridY = mBoard->mGamepadCursor->GetGridY();
+			const int aAnchorX = std::clamp(aGridX, 0, BEGHOULED_MAX_GRIDSIZEX - 2);
+			const int aAnchorY = std::clamp(aGridY, 0, BEGHOULED_MAX_GRIDSIZEY - 2);
+			if (BeghouledTwistValidMove(aAnchorX, aAnchorY, &aBoardState))
+			{
+				mGamepadTwistAnchorX = aAnchorX;
+				mGamepadTwistAnchorY = aAnchorY;
+				mChallengeGridX = aAnchorX;
+				mChallengeGridY = aAnchorY;
+			}
+			else
+			{
+				mGamepadTwistAnchorX = -1;
+				mGamepadTwistAnchorY = -1;
+				mChallengeGridX = -1;
+				mChallengeGridY = -1;
+			}
+		}
+		else
+		{
+			// Mouse control keeps its original behaviour: the overlay follows
+			// the mouse and disappears when the clicked block is invalid.
+			mGamepadTwistAnchorX = -1;
+			mGamepadTwistAnchorY = -1;
+			if (BeghouledTwistSquareFromMouse(
+				mApp->mWidgetManager->mLastMouseX, mApp->mWidgetManager->mLastMouseY,
+				mChallengeGridX, mChallengeGridY)
+				&& !BeghouledTwistValidMove(mChallengeGridX, mChallengeGridY, &aBoardState))
 			{
 				mChallengeGridX = -1;
 				mChallengeGridY = -1;
@@ -2099,9 +2150,20 @@ void Challenge::DrawBeghouled(Graphics* g)
 
 	if (mApp->mGameMode == GAMEMODE_CHALLENGE_BEGHOULED_TWIST)
 	{
-		HitResult aHitResult;
-		mBoard->MouseHitTest(mApp->mWidgetManager->mLastMouseX, mApp->mWidgetManager->mLastMouseY, &aHitResult);
-		if (mChallengeGridX != -1 && mChallengeGridY != -1 && aHitResult.mObjectType != OBJECT_TYPE_COIN)
+		const bool aGamepadCursorActive = mBoard->mGamepadCursor != nullptr
+			&& mBoard->mGamepadCursor->IsUsingGamepad();
+		HitResult aHitResult{};
+		if (!aGamepadCursorActive)
+		{
+			mBoard->MouseHitTest(
+				mApp->mWidgetManager->mLastMouseX, mApp->mWidgetManager->mLastMouseY,
+				&aHitResult);
+		}
+		// The old mouse-coin suppression only applies while the mouse owns the
+		// pointer; the gamepad cursor must keep its overlay visible even when
+		// the stationary mouse happens to rest on a coin.
+		if (mChallengeGridX != -1 && mChallengeGridY != -1
+			&& (aGamepadCursorActive || aHitResult.mObjectType != OBJECT_TYPE_COIN))
 		{
 			float aPixelX = mBoard->GridToPixelX(mChallengeGridX, mChallengeGridY) + 80;
 			float aPixelY = mBoard->GridToPixelY(mChallengeGridX, mChallengeGridY) + 100;

@@ -927,15 +927,7 @@ void ZenGarden::MouseDownWithFeedingTool(int x, int y, CursorType theCursorType)
 
 		GridItem* aStinky = GetStinky();
 		if (aStinky && aStinky->mHighlighted)
-		{
-			WakeStinky();
-			mApp->AddPvzpParticle(aStinky->mPosX + 40.0f, aStinky->mPosY + 40.0f, aStinky->mRenderOrder + 1, ParticleEffect::PARTICLE_PRESENT_PICKUP);
-			mApp->mPlayerInfo->mLastStinkyChocolateTime = static_cast<uint32_t>(mNowTime);
-			mApp->mPlayerInfo->mPurchases[StoreItem::STORE_ITEM_CHOCOLATE]--;
-
-			mApp->PlayFoley(FoleyType::FOLEY_WAKEUP);
-			mApp->PlaySample(SOUND_MINDCONTROLLED);
-		}
+			FeedChocolateToStinky();
 
 		if (aPlantToFeed)
 		{
@@ -1010,6 +1002,24 @@ void ZenGarden::MouseDownWithFeedingTool(int x, int y, CursorType theCursorType)
 	}
 
 	mBoard->ClearCursor();
+}
+
+bool ZenGarden::FeedChocolateToStinky()
+{
+	GridItem* aStinky = GetStinky();
+	if (aStinky == nullptr || mApp->mPlayerInfo == nullptr
+		|| IsStinkyHighOnChocolate()
+		|| mApp->mPlayerInfo->mPurchases[StoreItem::STORE_ITEM_CHOCOLATE] <= PURCHASE_COUNT_OFFSET)
+		return false;
+
+	WakeStinky();
+	mApp->AddPvzpParticle(aStinky->mPosX + 40.0f, aStinky->mPosY + 40.0f,
+		aStinky->mRenderOrder + 1, ParticleEffect::PARTICLE_PRESENT_PICKUP);
+	mApp->mPlayerInfo->mLastStinkyChocolateTime = static_cast<uint32_t>(mNowTime);
+	mApp->mPlayerInfo->mPurchases[StoreItem::STORE_ITEM_CHOCOLATE]--;
+	mApp->PlayFoley(FoleyType::FOLEY_WAKEUP);
+	mApp->PlaySample(SOUND_MINDCONTROLLED);
+	return true;
 }
 
 void ZenGarden::FeedChocolateToPlant(Plant* thePlant)

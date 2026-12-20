@@ -726,8 +726,7 @@ Dialog* LawnApp::DoDialog(int theDialogId, bool isModal, const std::string& theD
 bool LawnApp::IsGameplayGamepadInputActive()
 {
 	if (mBoard == nullptr || mGameScene != GameScenes::SCENE_PLAYING || mBoard->mPaused
-		|| mBoard->mBoardFadeOutCounter >= 0 || GetDialogCount() > 0
-		|| mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF)
+		|| mBoard->mBoardFadeOutCounter >= 0 || GetDialogCount() > 0)
 	{
 		return false;
 	}

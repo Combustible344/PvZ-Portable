@@ -32,9 +32,11 @@
 #include "Coin.h"
 #include "CursorObject.h"
 #include "GamepadBoardCursorAssets.inl"
+#include "GridItem.h"
 #include "Plant.h"
 #include "SeedPacket.h"
 #include "Widget/GameButton.h"
+#include "Zombie.h"
 #include "ZenGarden.h"
 #include "../LawnApp.h"
 #include "../Resources.h"
@@ -82,6 +84,17 @@ bool IsSlotFrameValid(const Board* theBoard, int theSlotIndex)
 		&& theBoard->mSeedBank->mSeedPackets[theSlotIndex].mPacketType != SeedType::SEED_NONE;
 }
 
+bool IsRainSeedCoin(const Coin* theCoin)
+{
+	return theCoin != nullptr && !theCoin->mDead
+		&& theCoin->mType == CoinType::COIN_USABLE_SEED_PACKET;
+}
+
+bool IsLiveZombiquariumZombie(Zombie* theZombie)
+{
+	return theZombie != nullptr && !theZombie->mDead && !theZombie->IsDeadOrDying();
+}
+
 } // namespace
 
 GamepadBoardCursor::GamepadBoardCursor(Board* theBoard)
@@ -94,6 +107,7 @@ GamepadBoardCursor::~GamepadBoardCursor() = default;
 void GamepadBoardCursor::NotifyMouseInput()
 {
 	mUsingGamepad = false;
+	ClearBeghouledSelection();
 }
 
 void GamepadBoardCursor::SyncCobCannonAim()
@@ -125,6 +139,67 @@ bool GamepadBoardCursor::IsTreeOfWisdom() const
 		&& mBoard->mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM;
 }
 
+bool GamepadBoardCursor::IsBeghouled() const
+{
+	return mBoard != nullptr && mBoard->mApp != nullptr
+		&& (mBoard->mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_BEGHOULED
+			|| mBoard->mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_BEGHOULED_TWIST);
+}
+
+bool GamepadBoardCursor::IsBeghouledTwist() const
+{
+	return mBoard != nullptr && mBoard->mApp != nullptr
+		&& mBoard->mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_BEGHOULED_TWIST;
+}
+
+bool GamepadBoardCursor::IsZombiquarium() const
+{
+	return mBoard != nullptr && mBoard->mApp != nullptr
+		&& mBoard->mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_ZOMBIQUARIUM;
+}
+
+bool GamepadBoardCursor::IsRainingSeeds() const
+{
+	return mBoard != nullptr && mBoard->mApp != nullptr
+		&& mBoard->mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_RAINING_SEEDS;
+}
+
+bool GamepadBoardCursor::IsSeedPacketPickupSelection() const
+{
+	if (mBoard == nullptr || mBoard->mApp == nullptr)
+		return false;
+
+	// Raining Seeds drops usable seed packets from the sky; the Slot Machine
+	// spits them out as prizes. In both modes they are the only cards the
+	// slot cursor may select. Vasebreaker pots can also release usable seed
+	// packets: as soon as one has appeared, the slot cursor selects those
+	// pickups (falling back to the visible bank card when none are out).
+	if (IsRainingSeeds() || mBoard->mApp->IsSlotMachineLevel())
+		return true;
+	if (mBoard->mApp->IsScaryPotterLevel())
+	{
+		for (Coin* aCoin : mBoard->mCoins)
+		{
+			if (IsRainSeedCoin(aCoin))
+				return true;
+		}
+	}
+	return false;
+}
+
+bool GamepadBoardCursor::CanSelectSeedBankSlot() const
+{
+	if (mBoard == nullptr || mBoard->mApp == nullptr || mBoard->mSeedBank == nullptr)
+		return false;
+
+	// Whack a Zombie and Vasebreaker only slide the seed bank in after the
+	// player has collected some sun. Until it has actually appeared, LB/RB
+	// must not select the still-hidden cards (Raining Seeds' rule).
+	if (mBoard->mApp->IsWhackAZombieLevel() || mBoard->mApp->IsScaryPotterLevel())
+		return mBoard->mSeedBank->mY >= 0;
+	return true;
+}
+
 void GamepadBoardCursor::AutoCollectDrops()
 {
 	if (mBoard == nullptr)
@@ -134,10 +209,233 @@ void GamepadBoardCursor::AutoCollectDrops()
 	{
 		if (aCoin == nullptr || aCoin->mDead || aCoin->mIsBeingCollected)
 			continue;
+		// In It's Raining Seeds and the Slot Machine the usable seed packets
+		// are pick-ups the player chooses between, not resources to vacuum
+		// up. LB/RB cycles through the packets that have appeared and A picks
+		// the selected one.
+		if (IsSeedPacketPickupSelection() && aCoin->mType == CoinType::COIN_USABLE_SEED_PACKET)
+			continue;
 		// Reuse the click path so the collect animation, sun value and score
 		// handling stay in the original Coin implementation.
 		aCoin->MouseDown(0, 0, 1);
 	}
+}
+
+Coin* GamepadBoardCursor::GetSelectedRainCoin()
+{
+	if (mBoard == nullptr || mRainSelectedCoinId == CoinID::COINID_NULL)
+		return nullptr;
+
+	Coin* aCoin = mBoard->mCoins.DataArrayTryToGet(static_cast<unsigned int>(mRainSelectedCoinId));
+	return IsRainSeedCoin(aCoin) ? aCoin : nullptr;
+}
+
+void GamepadBoardCursor::EnsureRainingSeedsSelection()
+{
+	if (!IsSeedPacketPickupSelection())
+	{
+		mRainSelectedCoinId = CoinID::COINID_NULL;
+		return;
+	}
+
+	if (GetSelectedRainCoin() != nullptr)
+		return;
+
+	mRainSelectedCoinId = CoinID::COINID_NULL;
+	for (Coin* aCoin : mBoard->mCoins)
+	{
+		if (IsRainSeedCoin(aCoin))
+		{
+			mRainSelectedCoinId = static_cast<CoinID>(mBoard->mCoins.DataArrayGetID(aCoin));
+			return;
+		}
+	}
+}
+
+void GamepadBoardCursor::CycleRainingSeedsSelection(int theDelta)
+{
+	if (!IsSeedPacketPickupSelection() || mBoard == nullptr)
+		return;
+
+	// Put a carried card (whether it came from the bank or from a fallen
+	// packet) back before choosing another one, just like MoveSlot does.
+	if (mBoard->mCursorObject != nullptr)
+	{
+		const CursorType aCursorType = mBoard->mCursorObject->mCursorType;
+		if (aCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_BANK
+			|| aCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_USABLE_COIN)
+			mBoard->RefreshSeedPacketFromCursor();
+	}
+
+	EnsureRainingSeedsSelection();
+	const unsigned int aCurrentId = static_cast<unsigned int>(mRainSelectedCoinId);
+	int aCount = 0;
+	int aCurrentIndex = -1;
+	for (Coin* aCoin : mBoard->mCoins)
+	{
+		if (!IsRainSeedCoin(aCoin))
+			continue;
+		if (mBoard->mCoins.DataArrayGetID(aCoin) == aCurrentId)
+			aCurrentIndex = aCount;
+		++aCount;
+	}
+
+	if (aCount == 0)
+	{
+		mRainSelectedCoinId = CoinID::COINID_NULL;
+		return;
+	}
+
+	int aNextIndex;
+	if (aCurrentIndex < 0)
+		aNextIndex = theDelta > 0 ? 0 : aCount - 1;
+	else
+	{
+		aNextIndex = (aCurrentIndex + theDelta) % aCount;
+		if (aNextIndex < 0)
+			aNextIndex += aCount;
+	}
+
+	int aIndex = 0;
+	for (Coin* aCoin : mBoard->mCoins)
+	{
+		if (!IsRainSeedCoin(aCoin))
+			continue;
+		if (aIndex == aNextIndex)
+		{
+			mRainSelectedCoinId = static_cast<CoinID>(mBoard->mCoins.DataArrayGetID(aCoin));
+			break;
+		}
+		++aIndex;
+	}
+}
+
+Zombie* GamepadBoardCursor::GetZombiquariumTarget()
+{
+	if (!IsZombiquarium() || mBoard == nullptr || mZombiquariumTargetId == ZombieID::ZOMBIEID_NULL)
+		return nullptr;
+
+	Zombie* aZombie = mBoard->ZombieTryToGet(mZombiquariumTargetId);
+	return IsLiveZombiquariumZombie(aZombie) ? aZombie : nullptr;
+}
+
+void GamepadBoardCursor::EnsureZombiquariumTarget()
+{
+	if (!IsZombiquarium() || mBoard == nullptr)
+	{
+		mZombiquariumTargetId = ZombieID::ZOMBIEID_NULL;
+		return;
+	}
+
+	if (GetZombiquariumTarget() != nullptr)
+		return;
+
+	mZombiquariumTargetId = ZombieID::ZOMBIEID_NULL;
+	int aCellWidth;
+	int aCellHeight;
+	GetCellSize(aCellWidth, aCellHeight);
+	const int aCursorCenterX = mBoard->GridToPixelX(mGridX, mGridY) + 40;
+	const int aCursorCenterY = mBoard->GridToPixelY(mGridX, mGridY) + aCellHeight / 2;
+
+	int64_t aBestDistance = -1;
+	for (Zombie* aZombie : mBoard->mZombies)
+	{
+		if (!IsLiveZombiquariumZombie(aZombie))
+			continue;
+		const int64_t aDeltaX = static_cast<int64_t>(std::lround(aZombie->mPosX + 50.0f)) - aCursorCenterX;
+		const int64_t aDeltaY = static_cast<int64_t>(std::lround(aZombie->mPosY + 40.0f)) - aCursorCenterY;
+		const int64_t aDistance = aDeltaX * aDeltaX + aDeltaY * aDeltaY;
+		if (aBestDistance < 0 || aDistance < aBestDistance)
+		{
+			aBestDistance = aDistance;
+			mZombiquariumTargetId = mBoard->ZombieGetID(aZombie);
+		}
+	}
+}
+
+void GamepadBoardCursor::MoveZombiquariumTarget(int theDirection)
+{
+	if (!IsZombiquarium() || mBoard == nullptr)
+		return;
+
+	Zombie* aCurrent = GetZombiquariumTarget();
+	if (aCurrent == nullptr)
+	{
+		EnsureZombiquariumTarget();
+		return;
+	}
+
+	int aOldX;
+	int aOldY;
+	int aOldWidth;
+	int aOldHeight;
+	GetCursorBounds(aOldX, aOldY, aOldWidth, aOldHeight);
+
+	const double aCurrentX = aCurrent->mPosX + 50.0;
+	const double aCurrentY = aCurrent->mPosY + 40.0;
+	Zombie* aBest = nullptr;
+	double aBestScore = 0.0;
+	for (Zombie* aZombie : mBoard->mZombies)
+	{
+		if (aZombie == aCurrent || !IsLiveZombiquariumZombie(aZombie))
+			continue;
+		const double aDeltaX = static_cast<double>(aZombie->mPosX) + 50.0 - aCurrentX;
+		const double aDeltaY = static_cast<double>(aZombie->mPosY) + 40.0 - aCurrentY;
+		double aPrimary = 0.0;
+		double aPerpendicular = 0.0;
+		switch (theDirection)
+		{
+			case BOARD_UP: aPrimary = -aDeltaY; aPerpendicular = std::abs(aDeltaX); break;
+			case BOARD_RIGHT: aPrimary = aDeltaX; aPerpendicular = std::abs(aDeltaY); break;
+			case BOARD_DOWN: aPrimary = aDeltaY; aPerpendicular = std::abs(aDeltaX); break;
+			case BOARD_LEFT: aPrimary = -aDeltaX; aPerpendicular = std::abs(aDeltaY); break;
+			default: break;
+		}
+		if (aPrimary <= 0.0 || aPerpendicular > aPrimary * 1.1 + 64.0)
+			continue;
+		const double aScore = aPrimary + aPerpendicular * (aPerpendicular < 64.0 ? 0.5 : 2.0);
+		if (aBest == nullptr || aScore < aBestScore)
+		{
+			aBest = aZombie;
+			aBestScore = aScore;
+		}
+	}
+
+	if (aBest == nullptr)
+		return;
+
+	mZombiquariumTargetId = mBoard->ZombieGetID(aBest);
+	int aNewX;
+	int aNewY;
+	int aNewWidth;
+	int aNewHeight;
+	GetCursorBounds(aNewX, aNewY, aNewWidth, aNewHeight);
+	if (aNewX != aOldX || aNewY != aOldY)
+	{
+		mGridMoveAnimStart = PlatformGetTicks();
+		mGridMoveAnimOffsetX = aOldX - aNewX;
+		mGridMoveAnimOffsetY = aOldY - aNewY;
+	}
+}
+
+void GamepadBoardCursor::FeedZombiquariumTarget()
+{
+	if (!IsZombiquarium() || mBoard == nullptr || mBoard->mChallenge == nullptr)
+		return;
+
+	Zombie* aZombie = GetZombiquariumTarget();
+	if (aZombie == nullptr)
+		return;
+	if (mBoard->mCursorObject != nullptr
+		&& mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL)
+		return;
+
+	// ZombiquariumMouseDown drops a brain at the clicked water position.
+	// Aim it at the same anchor ZombiquariumFindClosestBrain measures from so
+	// the target zombie notices the brain right away.
+	const int aPixelX = std::clamp(static_cast<int>(std::lround(aZombie->mPosX + 50.0f)), 80, 720);
+	const int aPixelY = std::clamp(static_cast<int>(std::lround(aZombie->mPosY + 40.0f)), 90, 430);
+	mBoard->mChallenge->ZombiquariumMouseDown(aPixelX, aPixelY);
 }
 
 void GamepadBoardCursor::ClampCursor()
@@ -149,7 +447,24 @@ void GamepadBoardCursor::ClampCursor()
 	if (aNumPackets <= 0)
 		mSlotIndex = 0;
 	else
+	{
 		mSlotIndex = std::clamp(mSlotIndex, 0, aNumPackets - 1);
+		if (!IsSlotFrameValid(mBoard, mSlotIndex))
+		{
+			// Conveyor belts (and the Beghouled upgrade row) keep SEED_NONE
+			// placeholders after the packets that have actually appeared.
+			// Never leave the selection cursor on one of those empty slots.
+			for (int aStep = 1; aStep < aNumPackets; ++aStep)
+			{
+				int aCandidate = (mSlotIndex + aStep) % aNumPackets;
+				if (IsSlotFrameValid(mBoard, aCandidate))
+				{
+					mSlotIndex = aCandidate;
+					break;
+				}
+			}
+		}
+	}
 
 	if (IsTreeOfWisdom())
 	{
@@ -170,12 +485,23 @@ void GamepadBoardCursor::ClampCursor()
 			mGridY = aGrids.front().mGridY;
 		}
 	}
+	else if (IsBeghouled())
+	{
+		// Beghouled only uses the leftmost 8 columns and top 5 rows.
+		mGridX = std::clamp(mGridX, 0, BEGHOULED_MAX_GRIDSIZEX - 1);
+		mGridY = std::clamp(mGridY, 0, BEGHOULED_MAX_GRIDSIZEY - 1);
+	}
 	else
 	{
 		mGridX = std::clamp(mGridX, 0, MAX_GRID_SIZE_X - 1);
 		const int aLastRow = mBoard->StageHas6Rows() ? MAX_GRID_SIZE_Y - 1 : MAX_GRID_SIZE_Y - 2;
 		mGridY = std::clamp(mGridY, 0, aLastRow);
 	}
+
+	if (IsSeedPacketPickupSelection())
+		EnsureRainingSeedsSelection();
+	if (IsZombiquarium())
+		EnsureZombiquariumTarget();
 }
 
 void GamepadBoardCursor::GetCellSize(int& theWidth, int& theHeight) const
@@ -184,7 +510,7 @@ void GamepadBoardCursor::GetCellSize(int& theWidth, int& theHeight) const
 	theHeight = IsZenGarden() || mBoard->StageHasPool() || mBoard->StageHasRoof() ? 85 : 100;
 }
 
-void GamepadBoardCursor::GetCellCenter(int& theX, int& theY) const
+void GamepadBoardCursor::GetCellCenter(int& theX, int& theY)
 {
 	int aWidth;
 	int aHeight;
@@ -195,7 +521,7 @@ void GamepadBoardCursor::GetCellCenter(int& theX, int& theY) const
 	theY = aY + aHeight / 2;
 }
 
-void GamepadBoardCursor::GetAnimatedCellCenter(int& theX, int& theY) const
+void GamepadBoardCursor::GetAnimatedCellCenter(int& theX, int& theY)
 {
 	GetCellCenter(theX, theY);
 	if (mGridMoveAnimStart == 0)
@@ -211,7 +537,7 @@ void GamepadBoardCursor::GetAnimatedCellCenter(int& theX, int& theY) const
 	theY += static_cast<int>(std::lround(mGridMoveAnimOffsetY * aEase));
 }
 
-void GamepadBoardCursor::GetCursorBounds(int& theX, int& theY, int& theWidth, int& theHeight) const
+void GamepadBoardCursor::GetCursorBounds(int& theX, int& theY, int& theWidth, int& theHeight)
 {
 	if (IsTreeOfWisdom() && mBoard->mChallenge != nullptr)
 	{
@@ -236,6 +562,21 @@ void GamepadBoardCursor::GetCursorBounds(int& theX, int& theY, int& theWidth, in
 			theX = 280; theY = 155; theWidth = 225; theHeight = 305;
 		}
 		return;
+	}
+
+	if (IsZombiquarium())
+	{
+		if (Zombie* aZombie = GetZombiquariumTarget())
+		{
+			// Zombies swim freely and do not belong to lawn cells, so the
+			// planting cursor follows the selected zombie itself. The anchor
+			// matches the point ZombiquariumFindClosestBrain measures from.
+			theX = static_cast<int>(std::lround(aZombie->mPosX + 50.0f)) - 40;
+			theY = static_cast<int>(std::lround(aZombie->mPosY + 40.0f)) - 50;
+			theWidth = 80;
+			theHeight = 100;
+			return;
+		}
 	}
 
 	GetCellSize(theWidth, theHeight);
@@ -296,28 +637,79 @@ void GamepadBoardCursor::MoveSlot(int theDelta)
 	if (aNumPackets <= 0)
 		return;
 
-	if (mBoard->mCursorObject != nullptr
-		&& mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_BANK)
+	if (mBoard->mCursorObject != nullptr)
 	{
-		// Changing the selected packet puts a held seed back before moving the
-		// slot cursor; otherwise the cursor would point at a different packet
-		// than the one being carried.
-		mBoard->RefreshSeedPacketFromCursor();
+		const CursorType aCursorType = mBoard->mCursorObject->mCursorType;
+		if (aCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_BANK
+			|| aCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_USABLE_COIN)
+		{
+			// Changing the selected packet puts a held seed back before moving
+			// the slot cursor; otherwise the cursor would point at a different
+			// packet than the one being carried.
+			mBoard->RefreshSeedPacketFromCursor();
+		}
 	}
 
-	int aNext = (mSlotIndex + theDelta) % aNumPackets;
-	if (aNext < 0)
-		aNext += aNumPackets;
-	mSlotIndex = aNext;
+	// Conveyor belts and other dynamic seed banks may have empty placeholder
+	// slots after the packets that have appeared. Cycle only through occupied
+	// slots, wrapping around to the last/first real card.
+	int aNext = mSlotIndex;
+	for (int aStep = 0; aStep < aNumPackets; ++aStep)
+	{
+		aNext = (aNext + theDelta) % aNumPackets;
+		if (aNext < 0)
+			aNext += aNumPackets;
+		if (IsSlotFrameValid(mBoard, aNext))
+		{
+			mSlotIndex = aNext;
+			return;
+		}
+	}
 }
 
 void GamepadBoardCursor::MoveGrid(int theDirection)
 {
+	if (IsTreeOfWisdom())
+		return;
+
+	if (IsZombiquarium())
+	{
+		MoveZombiquariumTarget(theDirection);
+		return;
+	}
+
 	const int aOldX = mBoard->GridToPixelX(mGridX, mGridY);
 	const int aOldY = mBoard->GridToPixelY(mGridX, mGridY);
 
-	if (IsTreeOfWisdom())
+	if (IsBeghouled() && !IsBeghouledTwist() && mBeghouledSourceX >= 0)
+	{
+		// With a plant selected, the lawn cursor directly represents the
+		// direction of the move: each direction lands on that neighbouring
+		// cell around the selected plant instead of walking away from it.
+		int aTargetX = mBeghouledSourceX;
+		int aTargetY = mBeghouledSourceY;
+		switch (theDirection)
+		{
+			case BOARD_UP: --aTargetY; break;
+			case BOARD_RIGHT: ++aTargetX; break;
+			case BOARD_DOWN: ++aTargetY; break;
+			case BOARD_LEFT: --aTargetX; break;
+			default: break;
+		}
+		aTargetX = std::clamp(aTargetX, 0, BEGHOULED_MAX_GRIDSIZEX - 1);
+		aTargetY = std::clamp(aTargetY, 0, BEGHOULED_MAX_GRIDSIZEY - 1);
+		if (aTargetX != mGridX || aTargetY != mGridY)
+		{
+			mGridX = aTargetX;
+			mGridY = aTargetY;
+			const int aNewX = mBoard->GridToPixelX(mGridX, mGridY);
+			const int aNewY = mBoard->GridToPixelY(mGridX, mGridY);
+			mGridMoveAnimStart = PlatformGetTicks();
+			mGridMoveAnimOffsetX = aOldX - aNewX;
+			mGridMoveAnimOffsetY = aOldY - aNewY;
+		}
 		return;
+	}
 
 	if (IsZenGarden() && mBoard->mApp->mZenGarden != nullptr)
 	{
@@ -406,10 +798,148 @@ void GamepadBoardCursor::MoveGrid(int theDirection)
 	}
 }
 
+void GamepadBoardCursor::ActivateSelectedSeedPacket()
+{
+	if (mBoard == nullptr || mBoard->mSeedBank == nullptr)
+		return;
+	if (!IsSlotFrameValid(mBoard, mSlotIndex))
+		return;
+
+	mBoard->mSeedBank->mSeedPackets[mSlotIndex].MouseDown(0, 0, 1);
+}
+
+void GamepadBoardCursor::UseHammerAtCursor()
+{
+	if (mBoard == nullptr || mBoard->mApp == nullptr || mBoard->mChallenge == nullptr
+		|| mBoard->mCursorObject == nullptr)
+		return;
+
+	if (mBoard->mApp->IsWhackAZombieLevel())
+	{
+		// Whack a Zombie keeps the hammer as its normal cursor. X swings it at
+		// the board cursor's cell; A remains the seed-slot button.
+		if (mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_HAMMER)
+			return;
+		int aPixelX;
+		int aPixelY;
+		GetCellCenter(aPixelX, aPixelY);
+		mBoard->mChallenge->MouseDownWhackAZombie(aPixelX, aPixelY);
+		mPlantAnimStart = PlatformGetTicks();
+		return;
+	}
+
+	if (mBoard->mApp->IsScaryPotterLevel())
+	{
+		// Vasebreaker: X smashes the vase under the board cursor. The mouse
+		// only treats a pot as clickable in this state, so match that guard.
+		if (mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL
+			|| mBoard->mChallenge->mChallengeState != ChallengeState::STATECHALLENGE_NORMAL)
+			return;
+		GridItem* aPot = mBoard->GetGridItemAt(GridItemType::GRIDITEM_SCARY_POT, mGridX, mGridY);
+		if (aPot == nullptr)
+			return;
+		mBoard->mChallenge->ScaryPotterMalletPot(aPot);
+		mPlantAnimStart = PlatformGetTicks();
+		return;
+	}
+}
+
+void GamepadBoardCursor::ClearBeghouledSelection()
+{
+	mBeghouledSourceX = -1;
+	mBeghouledSourceY = -1;
+}
+
+void GamepadBoardCursor::HandleBeghouledAction()
+{
+	if (mBoard == nullptr || mBoard->mChallenge == nullptr)
+		return;
+
+	Challenge* aChallenge = mBoard->mChallenge.get();
+	if (aChallenge->mChallengeState != ChallengeState::STATECHALLENGE_NORMAL)
+		return;
+
+	if (IsBeghouledTwist())
+	{
+		// Rotate the block shown by the sticky twist anchor. Along the last
+		// column/row the board cursor is off the valid anchor range; the
+		// overlay stays on its previous anchor and B rotates that block.
+		const int aAnchorX = aChallenge->mGamepadTwistAnchorX;
+		const int aAnchorY = aChallenge->mGamepadTwistAnchorY;
+		if (aAnchorX < 0 || aAnchorY < 0)
+		{
+			int aPixelX;
+			int aPixelY;
+			GetCellCenter(aPixelX, aPixelY);
+			aChallenge->BeghouledTwistMouseDown(aPixelX, aPixelY);
+			return;
+		}
+		// BeghouledTwistMouseDown treats the clicked point as part of the
+		// top-left cell of a 2x2 block; use the centre of that anchor cell.
+		const int aPixelX = mBoard->GridToPixelX(aAnchorX, aAnchorY) + 40;
+		const int aPixelY = mBoard->GridToPixelY(aAnchorX, aAnchorY) + 50;
+		aChallenge->BeghouledTwistMouseDown(aPixelX, aPixelY);
+		return;
+	}
+
+	Plant* aPlant = mBoard->GetTopPlantAt(mGridX, mGridY, PlantPriority::TOPPLANT_ANY);
+	if (mBeghouledSourceX < 0)
+	{
+		if (aPlant != nullptr && !aPlant->mDead)
+		{
+			mBeghouledSourceX = mGridX;
+			mBeghouledSourceY = mGridY;
+			return;
+		}
+		return;
+	}
+
+	if (mGridX == mBeghouledSourceX && mGridY == mBeghouledSourceY)
+	{
+		// A on the selected plant again clears the selection.
+		ClearBeghouledSelection();
+		return;
+	}
+
+	const int aDeltaX = mGridX - mBeghouledSourceX;
+	const int aDeltaY = mGridY - mBeghouledSourceY;
+	if (std::abs(aDeltaX) + std::abs(aDeltaY) != 1)
+	{
+		// A on a non-adjacent plant moves the selection there instead of
+		// rejecting the press.
+		if (aPlant != nullptr && !aPlant->mDead)
+		{
+			mBeghouledSourceX = mGridX;
+			mBeghouledSourceY = mGridY;
+		}
+		return;
+	}
+
+	// Reuse the mouse drag path so validation, the swap, falling and the
+	// invalid-move nudge stay identical to mouse play. The drag distance is
+	// one full cell in the direction of the second cursor position.
+	const int aStartX = mBoard->GridToPixelX(mBeghouledSourceX, mBeghouledSourceY) + 40;
+	const int aStartY = mBoard->GridToPixelY(mBeghouledSourceX, mBeghouledSourceY) + 50;
+	aChallenge->BeghouledDragStart(aStartX, aStartY);
+	aChallenge->BeghouledDragUpdate(aStartX + aDeltaX * 80, aStartY + aDeltaY * 100);
+	aChallenge->BeghouledDragCancel();
+	if (aChallenge->mChallengeState != ChallengeState::STATECHALLENGE_NORMAL)
+		ClearBeghouledSelection();
+}
+
 void GamepadBoardCursor::PickAndPlant()
 {
 	if (mBoard == nullptr || mBoard->mCursorObject == nullptr)
 		return;
+
+	if (IsZombiquarium() || IsBeghouled())
+	{
+		// A stays the seed-slot action in these modes. The board-specific
+		// action is on B: swapping/rotating in Beghouled, feeding in
+		// Zombiquarium.
+		ActivateSelectedSeedPacket();
+		return;
+	}
 
 	if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_COBCANNON_TARGET)
 	{
@@ -422,33 +952,55 @@ void GamepadBoardCursor::PickAndPlant()
 
 	if (!mBoard->IsPlantInCursor())
 	{
-		if (mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL)
+		const CursorType aCursorType = mBoard->mCursorObject->mCursorType;
+		// Whack a Zombie's resting cursor is the hammer, but A is still the
+		// seed-slot action there (X swings the hammer). In every other mode a
+		// non-normal cursor is not allowed to pick a bank packet.
+		const bool aWhackHammer = aCursorType == CursorType::CURSOR_TYPE_HAMMER
+			&& mBoard->mApp->IsWhackAZombieLevel();
+		if (aCursorType != CursorType::CURSOR_TYPE_NORMAL && !aWhackHammer)
 			return;
 
-		int aTargetX;
-		int aTargetY;
-		GetCellCenter(aTargetX, aTargetY);
-		Plant* aCobCannon = mBoard->ToolHitTest(aTargetX, aTargetY);
-		if (aCobCannon != nullptr && aCobCannon->mState == PlantState::STATE_COBCANNON_READY)
+		if (aCursorType == CursorType::CURSOR_TYPE_NORMAL)
 		{
-			// Match Plant::MouseDown: enter the cob-cannon target cursor and
-			// arm its 30-tick guard. The next South/A call fires at the current
-			// gamepad cell through MouseDownCobcannonFire.
-			aCobCannon->MouseDown(aTargetX, aTargetY, 1);
-			return;
+			int aTargetX;
+			int aTargetY;
+			GetCellCenter(aTargetX, aTargetY);
+			Plant* aCobCannon = mBoard->ToolHitTest(aTargetX, aTargetY);
+			if (aCobCannon != nullptr && aCobCannon->mState == PlantState::STATE_COBCANNON_READY)
+			{
+				// Match Plant::MouseDown: enter the cob-cannon target cursor and
+				// arm its 30-tick guard. The next South/A call fires at the current
+				// gamepad cell through MouseDownCobcannonFire.
+				aCobCannon->MouseDown(aTargetX, aTargetY, 1);
+				return;
+			}
 		}
 
-		if (mBoard->mSeedBank == nullptr
-			|| mSlotIndex < 0 || mSlotIndex >= mBoard->mSeedBank->mNumPackets)
-			return;
+		if (IsSeedPacketPickupSelection())
+		{
+			// Raining Seeds has no seed bank, and Slot Machine reels are not
+			// selectable cards. In both modes the slots are the usable
+			// seed-packet pickups; pick the one LB/RB focused.
+			Coin* aCoin = GetSelectedRainCoin();
+			if (aCoin == nullptr)
+				return;
+			aCoin->MouseDown(0, 0, 1);
+		}
+		else
+		{
+			if (!CanSelectSeedBankSlot() || mBoard->mSeedBank == nullptr
+				|| mSlotIndex < 0 || mSlotIndex >= mBoard->mSeedBank->mNumPackets)
+				return;
 
-		SeedPacket& aPacket = mBoard->mSeedBank->mSeedPackets[mSlotIndex];
-		if (aPacket.mPacketType == SeedType::SEED_NONE)
-			return;
+			SeedPacket& aPacket = mBoard->mSeedBank->mSeedPackets[mSlotIndex];
+			if (aPacket.mPacketType == SeedType::SEED_NONE)
+				return;
 
-		// This is the same pickup path as clicking the packet: it handles
-		// cooldowns, sun cost, quest requirements, tutorial state and sounds.
-		aPacket.MouseDown(0, 0, 1);
+			// This is the same pickup path as clicking the packet: it handles
+			// cooldowns, sun cost, quest requirements, tutorial state and sounds.
+			aPacket.MouseDown(0, 0, 1);
+		}
 		if (!mBoard->IsPlantInCursor())
 			return;
 	}
@@ -589,6 +1141,28 @@ void GamepadBoardCursor::RefreshGardenTargetHighlight()
 	}
 }
 
+void GamepadBoardCursor::TryWakeStinky()
+{
+	if (!IsZenGarden() || mBoard->mApp == nullptr || mBoard->mApp->mZenGarden == nullptr)
+		return;
+
+	// A normal mouse click only wakes Stinky when he is actually asleep; use
+	// the same condition and the original WakeStinky state change.
+	ZenGarden* aZenGarden = mBoard->mApp->mZenGarden.get();
+	if (aZenGarden->GetStinky() != nullptr && aZenGarden->IsStinkySleeping())
+		aZenGarden->WakeStinky();
+}
+
+void GamepadBoardCursor::TryFeedStinkyChocolate()
+{
+	if (!IsZenGarden() || mBoard->mApp == nullptr || mBoard->mApp->mZenGarden == nullptr)
+		return;
+
+	// FeedChocolateToStinky performs the same checks and effects as using
+	// the chocolate tool on a highlighted Stinky with the mouse.
+	mBoard->mApp->mZenGarden->FeedChocolateToStinky();
+}
+
 void GamepadBoardCursor::OpenBoardMenu()
 {
 	if (mBoard == nullptr || mBoard->mApp == nullptr || !mBoard->CanInteractWithBoardButtons())
@@ -637,7 +1211,8 @@ void GamepadBoardCursor::RefreshCursorVisuals()
 			|| aCursorType == CursorType::CURSOR_TYPE_WHEEELBARROW)
 		|| (IsTreeOfWisdom() && aCursorType == CursorType::CURSOR_TYPE_TREE_FOOD);
 	const bool aCobCannonTarget = aCursorType == CursorType::CURSOR_TYPE_COBCANNON_TARGET;
-	if (mBoard->IsPlantInCursor() || aGardenToolCursor || aCobCannonTarget)
+	const bool aHammerCursor = aCursorType == CursorType::CURSOR_TYPE_HAMMER;
+	if (mBoard->IsPlantInCursor() || aGardenToolCursor || aCobCannonTarget || aHammerCursor)
 	{
 		int aPixelX;
 		int aPixelY;
@@ -656,6 +1231,25 @@ void GamepadBoardCursor::RefreshCursorVisuals()
 
 	if (IsZenGarden())
 		RefreshGardenTargetHighlight();
+
+	if (IsBeghouled())
+	{
+		// mHighlighted is the same additive flash the game normally applies
+		// from mouse hover. Keep the first-half selection visible while the
+		// board cursor moves to the adjacent target cell.
+		for (Plant* aPlant : mBoard->mPlants)
+		{
+			if (aPlant != nullptr && !aPlant->mDead)
+				aPlant->mHighlighted = false;
+		}
+		if (!IsBeghouledTwist() && mBeghouledSourceX >= 0)
+		{
+			Plant* aSelectedPlant = mBoard->GetTopPlantAt(
+				mBeghouledSourceX, mBeghouledSourceY, PlantPriority::TOPPLANT_ANY);
+			if (aSelectedPlant != nullptr)
+				aSelectedPlant->mHighlighted = true;
+		}
+	}
 }
 
 void GamepadBoardCursor::Update(const GamepadState* theState)
@@ -669,6 +1263,8 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 		mSuppressUntilNeutral = false;
 		mLeftBumperHeld = false;
 		mRightBumperHeld = false;
+		mLeftTriggerHeld = false;
+		mRightTriggerHeld = false;
 		mConfirmHeld = false;
 		mShovelHeld = false;
 		mShovelDigTriggered = false;
@@ -687,6 +1283,8 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 		mSuppressUntilNeutral = true;
 		mLeftBumperHeld = false;
 		mRightBumperHeld = false;
+		mLeftTriggerHeld = false;
+		mRightTriggerHeld = false;
 		mConfirmHeld = false;
 		mShovelHeld = false;
 		mShovelDigTriggered = false;
@@ -731,12 +1329,39 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 			mSlotIndex = aIndex;
 	}
 
+	if (IsSeedPacketPickupSelection() && mBoard->mCursorObject != nullptr
+		&& mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_USABLE_COIN)
+	{
+		// Follow a card picked through the mouse as well.
+		Coin* aHeldCoin = mBoard->mCoins.DataArrayTryToGet(
+			static_cast<unsigned int>(mBoard->mCursorObject->mCoinID));
+		if (IsRainSeedCoin(aHeldCoin))
+			mRainSelectedCoinId = mBoard->mCursorObject->mCoinID;
+	}
+
+	if (IsBeghouled())
+	{
+		if (IsBeghouledTwist())
+			ClearBeghouledSelection();
+		else if (mBeghouledSourceX >= 0)
+		{
+			Plant* aSelectedPlant = mBoard->GetTopPlantAt(
+				mBeghouledSourceX, mBeghouledSourceY, PlantPriority::TOPPLANT_ANY);
+			if (aSelectedPlant == nullptr || aSelectedPlant->mDead
+				|| mBoard->mChallenge == nullptr
+				|| mBoard->mChallenge->mChallengeState != ChallengeState::STATECHALLENGE_NORMAL)
+				ClearBeghouledSelection();
+		}
+	}
+
 	const bool aSouth = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
 	const bool aEast = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
+	const bool aLeftTrigger = theState->triggers[GamepadTriggerIndex(GamepadTrigger::Left)] > 0.5f;
+	const bool aRightTrigger = theState->triggers[GamepadTriggerIndex(GamepadTrigger::Right)] > 0.5f;
 	const bool aLeftBumper = theState->buttons[GamepadButtonIndex(GamepadButton::LeftBumper)]
-		|| theState->triggers[GamepadTriggerIndex(GamepadTrigger::Left)] > 0.5f;
+		|| aLeftTrigger;
 	const bool aRightBumper = theState->buttons[GamepadButtonIndex(GamepadButton::RightBumper)]
-		|| theState->triggers[GamepadTriggerIndex(GamepadTrigger::Right)] > 0.5f;
+		|| aRightTrigger;
 	const bool aStart = theState->buttons[GamepadButtonIndex(GamepadButton::Start)];
 	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
 	const bool aWest = theState->buttons[GamepadButtonIndex(GamepadButton::West)];
@@ -771,10 +1396,91 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 		}
 	}
 
+	if (mBoard->mApp->mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF)
+	{
+		// While Crazy Dave is on screen in a playing scene (Vasebreaker's
+		// inter-stage talks and the Zen Garden tutorial), the board cursor
+		// must not plant or dig. A advances the speech just like a mouse
+		// click, using the scene's own dialogue handler.
+		if (mBoard->mApp->mCrazyDaveMessageIndex != -1)
+		{
+			if (aSouth)
+			{
+				if (!mConfirmHeld)
+				{
+					mConfirmHeld = true;
+					if (mBoard->mApp->IsScaryPotterLevel())
+					{
+						if (mBoard->mChallenge != nullptr)
+							mBoard->mChallenge->AdvanceCrazyDaveDialog();
+					}
+			else if (IsZenGarden() && mBoard->mApp->mZenGarden != nullptr)
+			{
+				mBoard->mApp->mZenGarden->AdvanceCrazyDaveDialog();
+			}
+				}
+			}
+			else
+			{
+				mConfirmHeld = false;
+			}
+		}
+		else
+		{
+			mConfirmHeld = false;
+		}
+		if (aGamepadIntent)
+			mUsingGamepad = true;
+		return;
+	}
+
+	int aTriggerDelta = 0;
+	const bool aLeftTriggerPressed = aLeftTrigger && !mLeftTriggerHeld;
+	const bool aRightTriggerPressed = aRightTrigger && !mRightTriggerHeld;
+	if (aLeftTrigger != mLeftTriggerHeld)
+	{
+		mLeftTriggerHeld = aLeftTrigger;
+		if (aLeftTrigger)
+			++aTriggerDelta;
+	}
+	if (aRightTrigger != mRightTriggerHeld)
+	{
+		mRightTriggerHeld = aRightTrigger;
+		if (aRightTrigger)
+			--aTriggerDelta;
+	}
+
 	if (aGamepadIntent)
 		mUsingGamepad = true;
 	if (mUsingGamepad)
 		AutoCollectDrops();
+
+	if (IsZenGarden() && (aLeftTriggerPressed || aRightTriggerPressed))
+	{
+		// In the Zen Garden the triggers are dedicated Stinky shortcuts:
+		// LT wakes the sleeping snail, RT feeds him chocolate. They no longer
+		// share the LB/RB garden-tool cycling on this screen.
+		mLeftBumperHeld = aLeftBumper;
+		mRightBumperHeld = aRightBumper;
+		if (aLeftTriggerPressed)
+			TryWakeStinky();
+		if (aRightTriggerPressed)
+			TryFeedStinkyChocolate();
+		RefreshCursorVisuals();
+		return;
+	}
+
+	if (mBoard->mApp->IsSlotMachineLevel() && aTriggerDelta != 0)
+	{
+		// Only the LT/RT triggers pull the Slot Machine lever. LB/RB remain
+		// ordinary seed-slot buttons and never trigger the lever.
+		mLeftBumperHeld = aLeftBumper;
+		mRightBumperHeld = aRightBumper;
+		if (mBoard->mChallenge != nullptr)
+			mBoard->mChallenge->SlotMachineTryPullLever();
+		RefreshCursorVisuals();
+		return;
+	}
 
 	if (aBack)
 	{
@@ -796,6 +1502,24 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 	const bool aNorthPressed = aNorth && !mNorthHeld;
 	mWestHeld = aWest;
 	mNorthHeld = aNorth;
+
+	if (aWestPressed
+		&& (IsBeghouled() || IsZombiquarium()
+			|| mBoard->mApp->IsWhackAZombieLevel() || mBoard->mApp->IsScaryPotterLevel()))
+	{
+		// X is free in these in-level mini-games (there is no shop to open
+		// here), so the former East/B board actions move to X:
+		// Beghouled swap / twist, Zombiquarium feeding, and the hammer in
+		// Whack a Zombie / Vasebreaker.
+		if (IsBeghouled())
+			HandleBeghouledAction();
+		else if (IsZombiquarium())
+			FeedZombiquariumTarget();
+		else
+			UseHammerAtCursor();
+		RefreshCursorVisuals();
+		return;
+	}
 
 	const bool aGardenBackdrop = mBoard->mBackground == BackgroundType::BACKGROUND_GREENHOUSE
 		|| mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN
@@ -867,7 +1591,22 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 			RefreshCursorVisuals();
 			return;
 		}
+		if (IsSeedPacketPickupSelection())
+		{
+			CycleRainingSeedsSelection(aSlotDelta);
+			RefreshCursorVisuals();
+			return;
+		}
+		if (!CanSelectSeedBankSlot())
+		{
+			// In Whack a Zombie / Vasebreaker the seed bank only slides in
+			// after some sun has been collected; don't select hidden cards.
+			RefreshCursorVisuals();
+			return;
+		}
 		MoveSlot(aSlotDelta);
+		if (IsBeghouled())
+			ClearBeghouledSelection();
 		RefreshCursorVisuals();
 		return;
 	}
@@ -981,8 +1720,26 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 		if (!mStartHeld)
 		{
 			mStartHeld = true;
-			OpenBoardMenu();
-			return;
+			if (mBoard->mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_LAST_STAND)
+			{
+				// In Last Stand, Start presses the big Start/Continue
+				// Onslaught button. It is a non-Widget GameButton, so mirror
+				// the mouse MouseUp path.
+				GameButton* aButton = mBoard->mStoreButton.get();
+				if (mBoard->CanInteractWithBoardButtons() && aButton != nullptr
+					&& !aButton->mBtnNoDraw && !aButton->mDisabled)
+				{
+					mBoard->mChallenge->mChallengeState = ChallengeState::STATECHALLENGE_LAST_STAND_ONSLAUGHT;
+					aButton->mBtnNoDraw = true;
+					aButton->mDisabled = true;
+					mBoard->mZombieCountDown = 10;
+					mBoard->mZombieCountDownStart = 10;
+					RefreshCursorVisuals();
+				}
+			}
+			// Start never opens the board menu; menu access is on Back/the
+			// on-screen menu button. Outside Last Stand this press has no
+			// board action.
 		}
 	}
 	else
@@ -1154,7 +1911,24 @@ void GamepadBoardCursor::Draw(Graphics& theGraphics)
 		theGraphics.DrawImage(IMAGE_SHOVEL, aShovelX, aShovelY);
 	}
 
-	if (mSlotFrameImage != nullptr && mBoard->mSeedBank != nullptr
+	if (mSlotFrameImage != nullptr && IsSeedPacketPickupSelection())
+	{
+		if (Coin* aCoin = GetSelectedRainCoin())
+		{
+			// Raining Seeds has no bank, so reuse the seed-slot selection
+			// frame around the fallen seed packet chosen with LB/RB.
+			const int aX = static_cast<int>(std::lround(aCoin->mPosX)) - 3;
+			const int aY = static_cast<int>(std::lround(aCoin->mPosY)) - 3;
+			theGraphics.DrawImage(mSlotFrameImage.get(), aX, aY);
+			if (mLetterPImage != nullptr && mDigit1Image != nullptr && mArrowImage != nullptr)
+			{
+				theGraphics.DrawImage(mLetterPImage.get(), aX + 17, aY - 7);
+				theGraphics.DrawImage(mDigit1Image.get(), aX + 27, aY - 7);
+				theGraphics.DrawImage(mArrowImage.get(), aX + 18, aY + 12);
+			}
+		}
+	}
+	else if (mSlotFrameImage != nullptr && mBoard->mSeedBank != nullptr
 		&& IsSlotFrameValid(mBoard, mSlotIndex))
 	{
 		const SeedBank& aBank = *mBoard->mSeedBank;

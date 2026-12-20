@@ -48,6 +48,8 @@
 #include "../PvzpLib/PvzpStringFile.h"
 #include "misc/PerfTimer.h"
 #include "widget/WidgetManager.h"
+#include "platform/Gamepad.h"
+#include "platform/GamepadManager.h"
 #include <algorithm>
 #include <format>
 #include <memory>
@@ -120,6 +122,7 @@ CutScene::CutScene()
 	mCrazyDaveLastTalkIndex = -1;
 	mUpsellHideBoard = false;
 	mPreUpdatingBoard = false;
+	mGamepadConfirmHeld = false;
 }
 
 CutScene::~CutScene()
@@ -1350,10 +1353,42 @@ bool CutScene::IsShowingCrazyDave()
 	return mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO && (mCrazyDaveTime > 0 && mCutsceneTime < TimePanRightEnd + mCrazyDaveTime);
 }
 
+void CutScene::UpdateGamepad()
+{
+	if (mSeedChoosing || mApp == nullptr || mApp->mGamepadManager == nullptr)
+	{
+		mGamepadConfirmHeld = false;
+		return;
+	}
+
+	const GamepadState* aState = mApp->mGamepadManager->GetPrimaryState();
+	const bool aConfirm = aState != nullptr
+		&& aState->buttons[GamepadButtonIndex(GamepadButton::South)];
+	if (aConfirm)
+	{
+		if (!mGamepadConfirmHeld)
+		{
+			mGamepadConfirmHeld = true;
+			// Level-intro Dave dialogue otherwise waits for a mouse click or
+			// Space/Return and would stop the cutscene timer indefinitely.
+			// A advances it through the same CutScene dialogue path.
+			if (IsShowingCrazyDave() && mApp->GetDialogCount() == 0)
+				AdvanceCrazyDaveDialog(false);
+		}
+	}
+	else
+	{
+		mGamepadConfirmHeld = false;
+	}
+}
+
 void CutScene::Update()
 {
 	if (mPreUpdatingBoard)
 		return;
+
+	if (IsShowingCrazyDave())
+		UpdateGamepad();
 
 	if (IsShowingCrazyDave() && (!mBoard->mPaused || mApp->mGameMode != GameMode::GAMEMODE_UPSELL))
 	{

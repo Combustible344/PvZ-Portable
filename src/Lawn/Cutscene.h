@@ -62,6 +62,7 @@ public:
 	bool                        mUpsellHideBoard;                 // Whether to hide the board during upsell
 	std::unique_ptr<ChallengeScreen> mUpsellChallengeScreen;      // The challenge screen inserted during upsell
 	bool                        mPreUpdatingBoard;                // Whether the board is pre-updating during scene setup
+	bool                        mGamepadConfirmHeld;
 	Sexy::ResourceGroupTracker mResourceGroups;
 
 public:
@@ -89,6 +90,7 @@ public:
 	void                        ZombieWonClick();
 	void                        MouseDown(int theX, int theY);
 	void                        KeyDown(KeyCode theKey);
+	void                        UpdateGamepad();
 	void             AdvanceCrazyDaveDialog(bool theJustSkipping);
 	void                        ShowShovel();
 	bool                        CanGetPacketUpgrade();

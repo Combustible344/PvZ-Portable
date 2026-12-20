@@ -100,8 +100,13 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   is true (playing scene, no dialog/pause/cutscene), `GamepadFocus` hides the
   menu focus overlay (via `LawnApp::IsSceneGamepadFocusOverridden()`) and
   `GamepadBoardCursor` owns the controller. The left
-  bumper / right bumper moves the slot cursor through the live seed bank
-  (wrapping), and the dpad / left stick moves a separate lawn-grid cursor
+  bumper / right bumper (and the LT/RT triggers as well, except in the Slot
+  Machine and Zen Garden mini-games) moves the slot cursor through the live seed bank
+  (wrapping, and skipping empty `SEED_NONE` placeholders on conveyor belts).
+  In the Slot Machine mini-game the slot cursor instead selects only the
+  usable seed-packet prizes the machine has spit out (like Raining Seeds),
+  never the three reel cards; only the LT/RT triggers pull the lever. The
+  dpad / left stick moves a separate lawn-grid cursor
   (clamped to the valid board). South / A picks the selected packet through
   `SeedPacket::MouseDown` and feeds the board-grid cell through
   `Board::MouseDownWithPlant`, keeping the seed held on invalid cells. On a
@@ -132,18 +137,100 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   preview/carried-seed positioning and take over input, while fresh gamepad
   input switches back. While gamepad mode is active, every collectible Coin
   drop (sun, money, seed packets, present awards, etc.) is auto-collected
-  through `Coin::MouseDown`. The board cursor slides between
+  through `Coin::MouseDown`, except the falling seed packets in It's Raining
+  Seeds, which are chosen by the player. The board cursor slides between
   cells (90 ms ease-out) and gives a short scale pulse after a successful
   planting. Input is
   re-armed only after neutral when returning from a
   dialog/pause, and automatic planting effects such as sun cost, cooldown,
   placement checks, sounds and tutorial progress remain owned by the
-  original game logic. Start opens the Options dialog through the same
-  `LawnApp::DoNewOptions` path used by Escape in every board mode. When the
-  board menu button is clickable, Back also opens that Options dialog. In every
-  Zen Garden backdrop, X opens the Shop and Y moves to the next unlocked
-  garden scene; X also opens the shop from Tree of Wisdom via its own
-  `TreeOfWisdomOpenStore` entry, and Y wraps back to the main Garden.
+  original game logic. Start never opens the board menu in any mode: in Last
+  Stand it presses the on-screen Start/Continue Onslaught button, and in other
+  board modes it has no board action. When the board menu button is clickable,
+  Back opens that Options dialog through the same `LawnApp::DoNewOptions` path
+  used by Escape. In the
+  Zen Garden game mode (including its Mushroom/Aquarium backdrops), X opens the
+  Shop and Y moves to the next unlocked garden scene; X also opens the shop
+  from Tree of Wisdom via its own `TreeOfWisdomOpenStore` entry, and Y wraps
+  back to the main Garden. The in-level mini-games below override X for their
+  own board actions, so X does not open any shop in those scenes.
+  During level-intro Crazy Dave dialogue, South/A advances to the next line
+  through the same `CutScene::AdvanceCrazyDaveDialog` path as Space/Return, so
+  a dialogue that pauses the intro timer does not stall controller play.
+- **Mini-game gamepad controls:** The board cursor special-cases the mini-games
+  whose board uses non-standard input:
+  - Dynamic seed banks (conveyor-belt levels and the Beghouled upgrade row)
+    only expose packets that have actually appeared: LB/RB (or the triggers)
+    wrap between occupied slots and skip `SEED_NONE` placeholders. The slot
+    cursor also snaps to an occupied slot when packets shift on the belt or a
+    packet is used.
+  - In It's Raining Seeds the seed-bank cursor is reused for the usable
+    seed-packet pickups that have appeared on the lawn: LB/RB cycles them
+    (wrapping), the slot-frame/P1 cursor is drawn around the chosen packet, and
+    South/A collects it through `Coin::MouseDown` before the normal
+    `Board::MouseDownWithPlant` placement path. Those seed packets are no
+    longer auto-collected in this mode, so the player chooses which falling
+    card to pick up. When the selected coin disappears or is planted, the
+    selection advances to the next available packet; switching the selection
+    while a card is held puts it back through `RefreshSeedPacketFromCursor`.
+  - In the Slot Machine mini-game only LT/RT pull the handle through
+    `Challenge::SlotMachineTryPullLever`, the shared helper also used by the
+    mouse handle click. It keeps the original 25-sun cost, idle-state guard,
+    reel spin, lever animation, tutorial state and sounds. LB/RB do not pull
+    the lever and never select the three reel cards. Instead they use the
+    Raining Seeds pickup-selection mechanism: they wrap through the usable
+    seed-packet pickups the machine has popped out, the slot-frame/P1 cursor
+    is drawn around the selected pickup, and South/A collects it through
+    `Coin::MouseDown` before the normal planting path. These popped packets
+    are no longer auto-collected in this mode either.
+  - In Beghouled, West/X on a planted cell selects that plant (lit with
+    `Plant::mHighlighted`). While a plant is selected, each dpad/stick
+    direction places the lawn cursor on that neighbouring cell around the
+    selected plant, so the cursor represents the direction of the move; West/X
+    there then swaps the two plants through the original `BeghouledDragStart`
+    / `BeghouledDragUpdate` path. West/X again on the selected plant cancels
+    the selection; West/X on a non-adjacent plant retargets the selection. In
+    Beghouled Twist the board cursor moves freely over the whole 8x5 lawn.
+    The rotating circular overlay's top-left anchor is the cursor cell clamped
+    to the range where a 2x2 block fits (columns 0-6, rows 0-3), so on the
+    last row or column the overlay still slides along that edge with the
+    cursor. If the clamped 2x2 block is invalid (for example it contains a
+    crater) the overlay hides, as with the mouse. It follows the mouse only
+    while the mouse owns the pointer. West/X submits the overlay's current
+    anchor to `BeghouledTwistMouseDown`.
+    South/A is deliberately left as the seed-bank action in both Beghouled
+    modes: LB/RB cycles the upgrade / Shuffle / Crater cards and South/A
+    activates the selected card through `SeedPacket::MouseDown`.
+  - In Whack a Zombie and Vasebreaker, West/X swings the hammer at the board
+    cursor's cell. Whack a Zombie calls `Challenge::MouseDownWhackAZombie`
+    (and its hammer reanimation is placed at the gamepad cell rather than the
+    resting mouse); Vasebreaker calls `Challenge::ScaryPotterMalletPot` for
+    the vase under the cursor. South/A remains the seed-slot action. In Whack
+    a Zombie that includes picking a seed-bank packet while the resting cursor
+    is the hammer. Both modes hide the seed bank until some sun has been
+    collected, and LB/RB do not select cards that are still off-screen. In
+    Vasebreaker, once a vase releases a usable seed packet, LB/RB cycle those
+    popped-out cards exactly like It's Raining Seeds (slot frame around the
+    chosen packet, South/A collects it through `Coin::MouseDown`, and it is no
+    longer auto-collected). When no such pickup is out, the visible bank card
+    (Cherry Bomb) can be selected normally with South/A and LB/RB.
+  - In Zombiquarium the board cursor leaves the lawn grid and follows the
+    selected live zombie directly. Dpad/left stick picks the nearest zombie in
+    that screen direction and the cursor bracket tracks the target. West/X
+    drops a brain at the selected zombie through `ZombiquariumMouseDown`
+    (using the zombie's brain-seeking anchor position). South/A remains the
+    seed-bank action: LB/RB selects the Snorkel Zombie / Trophy card and
+    South/A activates it through `SeedPacket::MouseDown` to place the zombie
+    (or trophy). Sun and other ordinary coins remain auto-collected.
+  - In Last Stand, Start presses the large Start/Continue Onslaught button
+    while it is visible and enabled. This is the same state change as clicking its non-Widget
+    `mStoreButton` (sets
+    `STATECHALLENGE_LAST_STAND_ONSLAUGHT` and the 10-tick countdown).
+  - While in-level Crazy Dave dialogue is showing (Vasebreaker's Adventure
+    inter-stage talk and the Zen Garden tutorial), the board cursor is
+    suspended and South/A advances the speech through
+    `Challenge::AdvanceCrazyDaveDialog` / `ZenGarden::AdvanceCrazyDaveDialog`.
+    This keeps the controller from getting stuck on the speech bubble.
 - **Seed chooser gamepad cursor:** while `SeedChooserScreen` is shown,
   `LawnApp::IsSceneGamepadFocusOverridden()` hands the controller to
   `SeedChooserScreen::UpdateGamepad()` (generic UI focus remains active for
@@ -184,7 +271,7 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   `MouseDownWithTool`, and Y wraps from Tree of Wisdom back to the main
   Garden. In Tree of Wisdom, either shoulder button (LB/RB or LT/RT) picks
   up the Tree Food from the single top slot so South/A can feed the tree.
-  Left/right bumper/trigger cycles the
+  In the Zen Garden, LB/RB cycles the
   available garden tools (watering can, fertilizer, bug spray, phonograph,
   chocolate, glove, money sign, wheelbarrow); South/A applies the selected
   tool at the focused cell and South/A on a held glove plant moves it through
@@ -196,6 +283,13 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   behavior stay in the original logic. Because feeding tools select the
   plant via `Plant::mHighlighted`, the gamepad cursor clears and reapplies
   that flag for the plant in its focused Garden cell before applying a tool.
+  In the Zen Garden the triggers instead give quick access to Stinky:
+  LT wakes a sleeping Stinky through `ZenGarden::WakeStinky`, and RT feeds
+  him one chocolate when one is in the player's inventory and he is not already
+  high on chocolate (the same gating as the mouse). RT uses the same wake,
+  particle, timer, inventory, foley and sample effects as clicking him with
+  the chocolate tool. These
+  triggers no longer cycle garden tools in the Zen Garden; LB/RB still do.
 - **Store gamepad cursor:** while the Store dialog is the only dialog open,
   `LawnApp::IsSceneGamepadFocusOverridden()` routes input to
   `StoreScreen::UpdateGamepad()`, which spatially focuses both the eight shop
@@ -212,8 +306,8 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
 - The previous SDL-based desktop, Emscripten and Nintendo Switch adapters were
   removed. CMake currently supports Windows and Android targets.
 - Remaining gamepad work: dedicated controllers for scenes that still hit-test
-  custom regions or use non-Widget `GameButton`s (mini-games
-  and challenge screens, etc.); action mapping
+  custom regions or use non-Widget `GameButton`s (the challenge selection
+  screen and any mini-games that remain mouse-driven, etc.); action mapping
   configuration, per-player channels, input hints, remapping, vibration,
   motion and touchpad capabilities.
   `GamepadState` keeps normalized buttons/axes/triggers and per-device

@@ -27,6 +27,8 @@
 #include "../ConstEnums.h"
 
 class Board;
+class Coin;
+class Zombie;
 
 namespace Sexy
 {
@@ -50,6 +52,9 @@ public:
 	void Draw(Sexy::Graphics& theGraphics);
 	void NotifyMouseInput();
 	void SyncCobCannonAim();
+	bool IsUsingGamepad() const { return mActive && mUsingGamepad; }
+	int GetGridX() const { return mGridX; }
+	int GetGridY() const { return mGridY; }
 
 private:
 	int ReadNavigationDirection(const Sexy::GamepadState& theState);
@@ -60,16 +65,35 @@ private:
 	void UseGardenTool();
 	void CycleGardenTool(int theDelta);
 	void RefreshGardenTargetHighlight();
+	void TryWakeStinky();
+	void TryFeedStinkyChocolate();
 	void OpenBoardMenu();
 	void AutoCollectDrops();
 	bool IsZenGarden() const;
 	bool IsTreeOfWisdom() const;
+	bool IsBeghouled() const;
+	bool IsBeghouledTwist() const;
+	bool IsZombiquarium() const;
+	bool IsRainingSeeds() const;
+	bool IsSeedPacketPickupSelection() const;
+	bool CanSelectSeedBankSlot() const;
+	void HandleBeghouledAction();
+	void ClearBeghouledSelection();
+	void ActivateSelectedSeedPacket();
+	void UseHammerAtCursor();
+	void EnsureRainingSeedsSelection();
+	void CycleRainingSeedsSelection(int theDelta);
+	Coin* GetSelectedRainCoin();
+	void EnsureZombiquariumTarget();
+	void MoveZombiquariumTarget(int theDirection);
+	void FeedZombiquariumTarget();
+	Zombie* GetZombiquariumTarget();
 	void RefreshCursorVisuals();
 	void ClampCursor();
-	void GetCellCenter(int& theX, int& theY) const;
-	void GetAnimatedCellCenter(int& theX, int& theY) const;
+	void GetCellCenter(int& theX, int& theY);
+	void GetAnimatedCellCenter(int& theX, int& theY);
 	void GetCellSize(int& theWidth, int& theHeight) const;
-	void GetCursorBounds(int& theX, int& theY, int& theWidth, int& theHeight) const;
+	void GetCursorBounds(int& theX, int& theY, int& theWidth, int& theHeight);
 	void EnsureImages();
 
 	Board* mBoard = nullptr;
@@ -84,6 +108,8 @@ private:
 	bool mSuppressUntilNeutral = false;
 	bool mLeftBumperHeld = false;
 	bool mRightBumperHeld = false;
+	bool mLeftTriggerHeld = false;
+	bool mRightTriggerHeld = false;
 	bool mConfirmHeld = false;
 	bool mShovelHeld = false;
 	bool mStartHeld = false;
@@ -100,6 +126,10 @@ private:
 	uint32_t mPlantAnimStart = 0;
 	uint32_t mShovelHoldStart = 0;
 	bool mShovelDigTriggered = false;
+	int mBeghouledSourceX = -1;
+	int mBeghouledSourceY = -1;
+	ZombieID mZombiquariumTargetId = ZOMBIEID_NULL;
+	CoinID mRainSelectedCoinId = COINID_NULL;
 	std::unique_ptr<Sexy::Image> mSlotFrameImage;
 	std::unique_ptr<Sexy::Image> mBoardFrameImage;
 	std::unique_ptr<Sexy::Image> mLetterPImage;
