@@ -35,7 +35,7 @@ class ToolTipWidget;
 namespace Sexy
 {
 class MTRand;
-struct GamepadState;
+	struct GamepadInputState;
 class Image;
 }
 
@@ -135,7 +135,7 @@ public:
 	void                    KeyDown(KeyCode theKey) override;
 	void                    KeyChar(char theChar) override;
 	void                    UpdateAfterPurchase();
-	void                    UpdateGamepad(const Sexy::GamepadState* theState);
+	void                    UpdateGamepad(const Sexy::GamepadInputState* theState);
 	void                    DrawGamepadCursor(Graphics* g);
 
 private:

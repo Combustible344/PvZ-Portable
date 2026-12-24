@@ -42,7 +42,7 @@
 #include "../Resources.h"
 #include "graphics/Graphics.h"
 #include "graphics/MemoryImage.h"
-#include "platform/Gamepad.h"
+#include "platform/GamepadActions.h"
 #include "platform/Platform.h"
 #include "widget/WidgetManager.h"
 
@@ -584,12 +584,12 @@ void GamepadBoardCursor::GetCursorBounds(int& theX, int& theY, int& theWidth, in
 	theY = mBoard->GridToPixelY(mGridX, mGridY);
 }
 
-int GamepadBoardCursor::ReadNavigationDirection(const GamepadState& theState)
+int GamepadBoardCursor::ReadNavigationDirection(const GamepadInputState& theState)
 {
-	const bool aDpadUp = theState.buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
-	const bool aDpadDown = theState.buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
-	const bool aDpadLeft = theState.buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
-	const bool aDpadRight = theState.buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
+	const bool aDpadUp = theState.IsDown(GamepadAction::NavigateUp);
+	const bool aDpadDown = theState.IsDown(GamepadAction::NavigateDown);
+	const bool aDpadLeft = theState.IsDown(GamepadAction::NavigateLeft);
+	const bool aDpadRight = theState.IsDown(GamepadAction::NavigateRight);
 	if (aDpadUp || aDpadDown || aDpadLeft || aDpadRight)
 	{
 		mStickDirection = -1;
@@ -602,8 +602,8 @@ int GamepadBoardCursor::ReadNavigationDirection(const GamepadState& theState)
 		return BOARD_LEFT;
 	}
 
-	const float aX = theState.axes[GamepadAxisIndex(GamepadAxis::LeftX)];
-	const float aY = theState.axes[GamepadAxisIndex(GamepadAxis::LeftY)];
+	const float aX = theState.GetAxis(GamepadAxis::LeftX);
+	const float aY = theState.GetAxis(GamepadAxis::LeftY);
 	const float aMagnitude = std::max(std::abs(aX), std::abs(aY));
 	if (mStickDirection < 0)
 	{
@@ -1252,7 +1252,7 @@ void GamepadBoardCursor::RefreshCursorVisuals()
 	}
 }
 
-void GamepadBoardCursor::Update(const GamepadState* theState)
+void GamepadBoardCursor::Update(const GamepadInputState* theState)
 {
 	if (mBoard == nullptr || mBoard->mApp == nullptr)
 		return;
@@ -1354,24 +1354,24 @@ void GamepadBoardCursor::Update(const GamepadState* theState)
 		}
 	}
 
-	const bool aSouth = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
-	const bool aEast = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
-	const bool aLeftTrigger = theState->triggers[GamepadTriggerIndex(GamepadTrigger::Left)] > 0.5f;
-	const bool aRightTrigger = theState->triggers[GamepadTriggerIndex(GamepadTrigger::Right)] > 0.5f;
-	const bool aLeftBumper = theState->buttons[GamepadButtonIndex(GamepadButton::LeftBumper)]
+	const bool aSouth = theState->IsDown(GamepadAction::Confirm);
+	const bool aEast = theState->IsDown(GamepadAction::Cancel);
+	const bool aLeftTrigger = theState->IsDown(GamepadAction::LeftTrigger);
+	const bool aRightTrigger = theState->IsDown(GamepadAction::RightTrigger);
+	const bool aLeftBumper = theState->IsDown(GamepadAction::LeftShoulder)
 		|| aLeftTrigger;
-	const bool aRightBumper = theState->buttons[GamepadButtonIndex(GamepadButton::RightBumper)]
+	const bool aRightBumper = theState->IsDown(GamepadAction::RightShoulder)
 		|| aRightTrigger;
-	const bool aStart = theState->buttons[GamepadButtonIndex(GamepadButton::Start)];
-	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
-	const bool aWest = theState->buttons[GamepadButtonIndex(GamepadButton::West)];
-	const bool aNorth = theState->buttons[GamepadButtonIndex(GamepadButton::North)];
-	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
-	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
-	const bool aDpadUp = theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
-	const bool aDpadDown = theState->buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
-	const bool aDpadLeft = theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
-	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
+	const bool aStart = theState->IsDown(GamepadAction::MenuStart);
+	const bool aBack = theState->IsDown(GamepadAction::MenuBack);
+	const bool aWest = theState->IsDown(GamepadAction::ContextWest);
+	const bool aNorth = theState->IsDown(GamepadAction::ContextNorth);
+	const float aX = theState->GetAxis(GamepadAxis::LeftX);
+	const float aY = theState->GetAxis(GamepadAxis::LeftY);
+	const bool aDpadUp = theState->IsDown(GamepadAction::NavigateUp);
+	const bool aDpadDown = theState->IsDown(GamepadAction::NavigateDown);
+	const bool aDpadLeft = theState->IsDown(GamepadAction::NavigateLeft);
+	const bool aDpadRight = theState->IsDown(GamepadAction::NavigateRight);
 	const float aStickMagnitude = std::max(std::abs(aX), std::abs(aY));
 	const bool aGamepadIntent = aSouth || aEast || aStart || aBack || aLeftBumper || aRightBumper
 		|| aWest || aNorth

@@ -71,9 +71,29 @@ void GamepadManager::Update()
 			LogInfoLn("Gamepad {} disconnected", aState.id);
 	}
 	mStates = std::move(aNewStates);
+	ResolveInputs();
 }
 
 const GamepadState* GamepadManager::GetPrimaryState() const
 {
 	return mStates.empty() ? nullptr : &mStates.front();
+}
+
+const GamepadInputState* GamepadManager::GetPrimaryInput() const
+{
+	return mInputs.empty() ? nullptr : &mInputs.front();
+}
+
+void GamepadManager::SetBindings(const GamepadBindings& theBindings)
+{
+	mBindings = theBindings;
+	ResolveInputs();
+}
+
+void GamepadManager::ResolveInputs()
+{
+	mInputs.clear();
+	mInputs.reserve(mStates.size());
+	for (const GamepadState& aState : mStates)
+		mInputs.push_back(ResolveGamepadInput(aState, mBindings));
 }

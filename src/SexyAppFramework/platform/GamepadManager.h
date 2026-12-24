@@ -25,16 +25,18 @@
 #include <vector>
 
 #include "platform/Gamepad.h"
+#include "platform/GamepadActions.h"
 
 namespace Sexy
 {
 
 // Platform-independent (but platform-fed) controller snapshot cache.
 //
-// The platform backend only normalizes device state. This class owns the
-// per-frame connected-device list and tracks hotplug transitions. It does not
-// assign devices to players or turn buttons into game actions; callers can
-// build those layers on top of GetStates().
+// The platform backend only normalizes physical device state. This class owns
+// the per-frame connected-device list, tracks hotplug transitions and resolves
+// it through the active GamepadBindings profile into logical GamepadInputState
+// snapshots. UI/game code consumes those actions; raw states are kept for
+// diagnostics and future per-controller bindings.
 class GamepadManager
 {
 public:
@@ -43,14 +45,23 @@ public:
 	void Update();
 
 	const std::vector<GamepadState>& GetStates() const { return mStates; }
+	const std::vector<GamepadInputState>& GetInputs() const { return mInputs; }
 
 	// First connected controller (lowest device id). Version 1 uses this as the
 	// single virtual-pointer source; later per-player channels can keep using
-	// GetStates() without changing the platform contract.
+	// GetInputs() without changing the platform contract.
 	const GamepadState* GetPrimaryState() const;
+	const GamepadInputState* GetPrimaryInput() const;
+
+	const GamepadBindings& GetBindings() const { return mBindings; }
+	void SetBindings(const GamepadBindings& theBindings);
 
 private:
+	void ResolveInputs();
+
 	std::vector<GamepadState> mStates;
+	std::vector<GamepadInputState> mInputs;
+	GamepadBindings mBindings;
 };
 
 } // namespace Sexy

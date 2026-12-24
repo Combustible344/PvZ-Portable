@@ -52,6 +52,29 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   `PlatformBackend::PollGamepads`; gamepad id is slot + 1. Buttons, sticks
   (cartesian +Y up), triggers and all four dpad directions are canonicalized in
   the shared `GamepadState`.
+- **Gamepad action isolation layer:** `GamepadState` is only the normalized
+  device snapshot owned by the platform backends and `GamepadManager`.
+  `GamepadAction` (in `GamepadActions.h`) names logical controls: `Confirm`,
+  `Cancel`, `ContextWest`, `ContextNorth`, `MenuStart`, `MenuBack`,
+  `LeftShoulder`, `RightShoulder`, `LeftTrigger`, `RightTrigger`,
+  `NavigateUp/Down/Left/Right` and `LeftStickClick`. `GamepadBindings` maps
+  each action to one physical button or trigger (digital trigger threshold
+  0.5); its default constructor restores the current South/East/West/North/
+  Start/Back/LB/RB/LT/RT/D-pad/L3 layout. `GamepadManager::Update` resolves
+  every connected `GamepadState` through the active `GamepadBindings` into a
+  `GamepadInputState`; gameplay and UI consume `GetInputs()` / `GetPrimaryInput()`
+  and the only query they need for buttons is `IsDown(GamepadAction)`, with
+  normalized sticks read through `GetAxis(GamepadAxis)`.
+  `GetStates()` / `GetPrimaryState()` remain the raw backend snapshot for
+  diagnostics. A caller can clone the default `GamepadBindings`, change it
+  with `BindButton()`, `BindTrigger()` or `Clear()` and call
+  `GamepadManager::SetBindings()` to remap an action without changing any
+  screen or cursor code. New controller models only need to normalize their
+  hardware input into `GamepadState` (or replace the `PlatformBackend`);
+  `GamepadFocus`, dialogs, menus and `GamepadBoardCursor` do not read raw
+  `GamepadButton` indexes. Per-player binding profiles and persistence are
+  not implemented yet, and analog stick axes are read as normalized axes
+  rather than remapped button actions.
 
 ## Status
 
@@ -311,9 +334,10 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   removed. CMake currently supports Windows and Android targets.
 - Remaining gamepad work: dedicated controllers for scenes that still hit-test
   custom regions or use non-Widget `GameButton`s (the challenge selection
-  screen and any mini-games that remain mouse-driven, etc.); action mapping
-  configuration, per-player channels, input hints, remapping, vibration,
-  motion and touchpad capabilities.
+  screen and any mini-games that remain mouse-driven, etc.); user-facing button
+  remapping UI and persistence, per-player binding profiles and channels,
+  stick-axis remapping/deadzones, input hints, vibration, motion and touchpad
+  capabilities.
   `GamepadState` keeps normalized buttons/axes/triggers and per-device
   capability fields so those layers can be added without changing platform
   code.

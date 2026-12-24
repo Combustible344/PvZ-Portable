@@ -44,7 +44,7 @@
 #include "widget/WidgetManager.h"
 #include "AchievementsScreen.h"
 #include "platform/GamepadManager.h"
-#include "platform/Gamepad.h"
+#include "platform/GamepadActions.h"
 #include "platform/GamepadFocusFrame.inl"
 #include "platform/Platform.h"
 #include <algorithm>
@@ -844,9 +844,9 @@ void StoreScreen::Update()
 	}
 
 	UpdateMouse();
-	const Sexy::GamepadState* aGamepadState = nullptr;
+	const Sexy::GamepadInputState* aGamepadState = nullptr;
 	if (mApp->GetDialogCount() == 1 && mApp->mGamepadManager != nullptr)
-		aGamepadState = mApp->mGamepadManager->GetPrimaryState();
+		aGamepadState = mApp->mGamepadManager->GetPrimaryInput();
 	UpdateGamepad(aGamepadState);
 	// store opened in trial mode and now unlocked: the player just purchased the full version
 	if (CanInteractWithButtons() && mTrialLockedWhenStoreOpened && !mApp->IsTrialStageLocked())
@@ -1256,7 +1256,7 @@ void StoreScreen::SetupForIntro(int theDialogIndex)
 	EnableButtons(false);
 }
 
-void StoreScreen::UpdateGamepad(const Sexy::GamepadState* theState)
+void StoreScreen::UpdateGamepad(const Sexy::GamepadInputState* theState)
 {
 	if (theState == nullptr)
 	{
@@ -1302,17 +1302,17 @@ void StoreScreen::UpdateGamepad(const Sexy::GamepadState* theState)
 		}
 	}
 
-	const bool aSouth = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
-	const bool aEast = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
-	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
-	const bool aPrev = theState->buttons[GamepadButtonIndex(GamepadButton::LeftBumper)];
-	const bool aNext = theState->buttons[GamepadButtonIndex(GamepadButton::RightBumper)];
-	const bool aDpadUp = theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
-	const bool aDpadDown = theState->buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
-	const bool aDpadLeft = theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
-	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
-	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
-	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
+	const bool aSouth = theState->IsDown(GamepadAction::Confirm);
+	const bool aEast = theState->IsDown(GamepadAction::Cancel);
+	const bool aBack = theState->IsDown(GamepadAction::MenuBack);
+	const bool aPrev = theState->IsDown(GamepadAction::LeftShoulder);
+	const bool aNext = theState->IsDown(GamepadAction::RightShoulder);
+	const bool aDpadUp = theState->IsDown(GamepadAction::NavigateUp);
+	const bool aDpadDown = theState->IsDown(GamepadAction::NavigateDown);
+	const bool aDpadLeft = theState->IsDown(GamepadAction::NavigateLeft);
+	const bool aDpadRight = theState->IsDown(GamepadAction::NavigateRight);
+	const float aX = theState->GetAxis(GamepadAxis::LeftX);
+	const float aY = theState->GetAxis(GamepadAxis::LeftY);
 	const float aStickMagnitude = std::max(std::abs(aX), std::abs(aY));
 	bool aNeutral = !aSouth && !aEast && !aBack && !aPrev && !aNext
 		&& !aDpadUp && !aDpadDown && !aDpadLeft && !aDpadRight

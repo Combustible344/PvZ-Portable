@@ -40,7 +40,7 @@
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "AchievementsScreen.h"
 #include "graphics/MemoryImage.h"
-#include "platform/Gamepad.h"
+#include "platform/GamepadActions.h"
 #include "platform/GamepadFocusFrame.inl"
 #include "platform/GamepadManager.h"
 #include "widget/WidgetManager.h"
@@ -459,13 +459,13 @@ void AwardScreen::Update()
 	MarkDirty();
 	if (mFadeInCounter > 0) mFadeInCounter--;
 
-	const Sexy::GamepadState* aGamepadState = nullptr;
+	const Sexy::GamepadInputState* aGamepadState = nullptr;
 	if (mApp->mGamepadManager != nullptr)
-		aGamepadState = mApp->mGamepadManager->GetPrimaryState();
+		aGamepadState = mApp->mGamepadManager->GetPrimaryInput();
 	UpdateGamepad(aGamepadState);
 }
 
-void AwardScreen::UpdateGamepad(const Sexy::GamepadState* theState)
+void AwardScreen::UpdateGamepad(const Sexy::GamepadInputState* theState)
 {
 	if (theState == nullptr)
 	{
@@ -508,15 +508,15 @@ void AwardScreen::UpdateGamepad(const Sexy::GamepadState* theState)
 		}
 	}
 
-	const bool aSouth = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
-	const bool aEast = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
-	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
-	const bool aDpadUp = theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
-	const bool aDpadDown = theState->buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
-	const bool aDpadLeft = theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
-	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
-	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
-	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
+	const bool aSouth = theState->IsDown(GamepadAction::Confirm);
+	const bool aEast = theState->IsDown(GamepadAction::Cancel);
+	const bool aBack = theState->IsDown(GamepadAction::MenuBack);
+	const bool aDpadUp = theState->IsDown(GamepadAction::NavigateUp);
+	const bool aDpadDown = theState->IsDown(GamepadAction::NavigateDown);
+	const bool aDpadLeft = theState->IsDown(GamepadAction::NavigateLeft);
+	const bool aDpadRight = theState->IsDown(GamepadAction::NavigateRight);
+	const float aX = theState->GetAxis(GamepadAxis::LeftX);
+	const float aY = theState->GetAxis(GamepadAxis::LeftY);
 	const float aStickMagnitude = std::max(std::abs(aX), std::abs(aY));
 	const bool aNeutral = !aSouth && !aEast && !aBack
 		&& !aDpadUp && !aDpadDown && !aDpadLeft && !aDpadRight

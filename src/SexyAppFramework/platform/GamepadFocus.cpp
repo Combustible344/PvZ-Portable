@@ -180,12 +180,12 @@ void GamepadFocus::MarkFocusDirty()
 	}
 }
 
-int GamepadFocus::ReadNavigationDirection(const GamepadState& theState)
+int GamepadFocus::ReadNavigationDirection(const GamepadInputState& theState)
 {
-	const bool aDpadUp = theState.buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
-	const bool aDpadDown = theState.buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
-	const bool aDpadLeft = theState.buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
-	const bool aDpadRight = theState.buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
+	const bool aDpadUp = theState.IsDown(GamepadAction::NavigateUp);
+	const bool aDpadDown = theState.IsDown(GamepadAction::NavigateDown);
+	const bool aDpadLeft = theState.IsDown(GamepadAction::NavigateLeft);
+	const bool aDpadRight = theState.IsDown(GamepadAction::NavigateRight);
 	if (aDpadUp || aDpadDown || aDpadLeft || aDpadRight)
 	{
 		mStickDirection = -1;
@@ -198,8 +198,8 @@ int GamepadFocus::ReadNavigationDirection(const GamepadState& theState)
 		return FOCUS_LEFT;
 	}
 
-	const float aX = theState.axes[GamepadAxisIndex(GamepadAxis::LeftX)];
-	const float aY = theState.axes[GamepadAxisIndex(GamepadAxis::LeftY)];
+	const float aX = theState.GetAxis(GamepadAxis::LeftX);
+	const float aY = theState.GetAxis(GamepadAxis::LeftY);
 	const float aMagnitude = std::max(std::abs(aX), std::abs(aY));
 	if (mStickDirection < 0)
 	{
@@ -339,7 +339,7 @@ void GamepadFocus::SendBack()
 	RefreshFocus();
 }
 
-void GamepadFocus::Update(const GamepadState* theState)
+void GamepadFocus::Update(const GamepadInputState* theState)
 {
 	if (mApp == nullptr || mApp->mWidgetManager == nullptr)
 		return;
@@ -395,14 +395,14 @@ void GamepadFocus::Update(const GamepadState* theState)
 
 	RefreshFocus();
 
-	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
-	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
-	const bool aNeutral = !theState->buttons[GamepadButtonIndex(GamepadButton::South)]
-		&& !theState->buttons[GamepadButtonIndex(GamepadButton::East)]
-		&& !theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)]
-		&& !theState->buttons[GamepadButtonIndex(GamepadButton::DpadDown)]
-		&& !theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)]
-		&& !theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)]
+	const float aX = theState->GetAxis(GamepadAxis::LeftX);
+	const float aY = theState->GetAxis(GamepadAxis::LeftY);
+	const bool aNeutral = !theState->IsDown(GamepadAction::Confirm)
+		&& !theState->IsDown(GamepadAction::Cancel)
+		&& !theState->IsDown(GamepadAction::NavigateUp)
+		&& !theState->IsDown(GamepadAction::NavigateDown)
+		&& !theState->IsDown(GamepadAction::NavigateLeft)
+		&& !theState->IsDown(GamepadAction::NavigateRight)
 		&& std::abs(aX) <= kStickReleaseThreshold && std::abs(aY) <= kStickReleaseThreshold;
 
 	if (mSuppressUntilNeutral)
@@ -415,8 +415,8 @@ void GamepadFocus::Update(const GamepadState* theState)
 		}
 		else
 		{
-			mConfirmHeld = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
-			mBackHeld = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
+			mConfirmHeld = theState->IsDown(GamepadAction::Confirm);
+			mBackHeld = theState->IsDown(GamepadAction::Cancel);
 			mActiveDirection = -1;
 			mStickDirection = -1;
 			return;
@@ -446,7 +446,7 @@ void GamepadFocus::Update(const GamepadState* theState)
 		mActiveDirection = -1;
 	}
 
-	const bool aConfirm = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
+	const bool aConfirm = theState->IsDown(GamepadAction::Confirm);
 	if (aConfirm)
 	{
 		if (!mConfirmHeld)
@@ -461,7 +461,7 @@ void GamepadFocus::Update(const GamepadState* theState)
 		mConfirmHeld = false;
 	}
 
-	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
+	const bool aBack = theState->IsDown(GamepadAction::Cancel);
 	if (aBack)
 	{
 		if (!mBackHeld)

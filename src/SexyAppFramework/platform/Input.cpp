@@ -606,7 +606,7 @@ bool SexyAppBase::ProcessDeferredMessages()
 	if (!mPlayingDemoBuffer && mActive && !mMinimized && mGamepadManager != nullptr && mGamepadFocus != nullptr)
 	{
 		mGamepadManager->Update();
-		mGamepadFocus->Update(mGamepadManager->GetPrimaryState());
+		mGamepadFocus->Update(mGamepadManager->GetPrimaryInput());
 	}
 
 	return aPlatform->HasPendingEvents();

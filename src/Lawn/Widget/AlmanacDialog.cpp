@@ -252,9 +252,9 @@ void AlmanacDialog::Update()
 	mApp->mPoolEffect->PoolEffectUpdate();
 	MarkDirty();
 
-	const Sexy::GamepadState* aGamepadState = nullptr;
+	const Sexy::GamepadInputState* aGamepadState = nullptr;
 	if (mApp->GetDialogCount() == 1 && mApp->mGamepadManager != nullptr)
-		aGamepadState = mApp->mGamepadManager->GetPrimaryState();
+		aGamepadState = mApp->mGamepadManager->GetPrimaryInput();
 	UpdateGamepad(aGamepadState);
 }
 
@@ -831,7 +831,7 @@ void AlmanacDialog::MoveGamepadZombieFocus(int theDirection)
 	}
 }
 
-void AlmanacDialog::UpdateGamepad(const Sexy::GamepadState* theState)
+void AlmanacDialog::UpdateGamepad(const Sexy::GamepadInputState* theState)
 {
 	if (theState == nullptr)
 	{
@@ -866,15 +866,15 @@ void AlmanacDialog::UpdateGamepad(const Sexy::GamepadState* theState)
 		}
 	}
 
-	const bool aSouth = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
-	const bool aEast = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
-	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
-	const bool aDpadUp = theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
-	const bool aDpadDown = theState->buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
-	const bool aDpadLeft = theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
-	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
-	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
-	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
+	const bool aSouth = theState->IsDown(GamepadAction::Confirm);
+	const bool aEast = theState->IsDown(GamepadAction::Cancel);
+	const bool aBack = theState->IsDown(GamepadAction::MenuBack);
+	const bool aDpadUp = theState->IsDown(GamepadAction::NavigateUp);
+	const bool aDpadDown = theState->IsDown(GamepadAction::NavigateDown);
+	const bool aDpadLeft = theState->IsDown(GamepadAction::NavigateLeft);
+	const bool aDpadRight = theState->IsDown(GamepadAction::NavigateRight);
+	const float aX = theState->GetAxis(GamepadAxis::LeftX);
+	const float aY = theState->GetAxis(GamepadAxis::LeftY);
 	const bool aNeutral = !aSouth && !aEast && !aBack
 		&& !aDpadUp && !aDpadDown && !aDpadLeft && !aDpadRight
 		&& std::abs(aX) <= 0.35f && std::abs(aY) <= 0.35f;

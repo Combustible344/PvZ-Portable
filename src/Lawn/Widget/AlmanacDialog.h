@@ -47,7 +47,7 @@ class Reanimation;
 namespace Sexy
 {
 class Image;
-struct GamepadState;
+	struct GamepadInputState;
 }
 
 class AlmanacDialog : public LawnDialog
@@ -100,7 +100,7 @@ public:
 	void						MouseDown(int x, int y, int theClickCount) override;
 	void						KeyDown(KeyCode theKey) override;
 //	virtual void				KeyChar(char theChar);
-	void						UpdateGamepad(const Sexy::GamepadState* theState);
+	void						UpdateGamepad(const Sexy::GamepadInputState* theState);
 	void						DrawGamepadFocus(Graphics* g);
 
 	static ZombieType			GetZombieType(int theIndex);

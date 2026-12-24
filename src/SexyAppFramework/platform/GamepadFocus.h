@@ -27,7 +27,7 @@
 #include <memory>
 
 #include "misc/Rect.h"
-#include "platform/Gamepad.h"
+#include "platform/GamepadActions.h"
 
 namespace Sexy
 {
@@ -46,7 +46,7 @@ public:
 	explicit GamepadFocus(SexyAppBase* theApp);
 	~GamepadFocus();
 
-	void Update(const GamepadState* theState);
+	void Update(const GamepadInputState* theState);
 
 	// Called when the app is backgrounded or loses window focus. The focus
 	// selection is kept, but held inputs must return to neutral before they can
@@ -61,7 +61,7 @@ private:
 	void Navigate(int theDirection);
 	void ActivateFocused();
 	void SendBack();
-	int ReadNavigationDirection(const GamepadState& theState);
+	int ReadNavigationDirection(const GamepadInputState& theState);
 	void MarkFocusDirty();
 
 	SexyAppBase* mApp = nullptr;

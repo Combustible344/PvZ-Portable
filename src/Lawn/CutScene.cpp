@@ -48,7 +48,7 @@
 #include "../PvzpLib/PvzpStringFile.h"
 #include "misc/PerfTimer.h"
 #include "widget/WidgetManager.h"
-#include "platform/Gamepad.h"
+#include "platform/GamepadActions.h"
 #include "platform/GamepadManager.h"
 #include <algorithm>
 #include <format>
@@ -1361,9 +1361,9 @@ void CutScene::UpdateGamepad()
 		return;
 	}
 
-	const GamepadState* aState = mApp->mGamepadManager->GetPrimaryState();
+	const GamepadInputState* aState = mApp->mGamepadManager->GetPrimaryInput();
 	const bool aConfirm = aState != nullptr
-		&& aState->buttons[GamepadButtonIndex(GamepadButton::South)];
+		&& aState->IsDown(GamepadAction::Confirm);
 	if (aConfirm)
 	{
 		if (!mGamepadConfirmHeld)

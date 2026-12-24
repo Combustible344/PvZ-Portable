@@ -558,9 +558,9 @@ void SeedChooserScreen::Update()
 	mMenuButton->Update();
 	UpdateViewLawn();
 	UpdateCursor();
-	const Sexy::GamepadState* aGamepadState = nullptr;
+	const Sexy::GamepadInputState* aGamepadState = nullptr;
 	if (mApp->GetDialogCount() == 0 && mApp->mGamepadManager != nullptr)
-		aGamepadState = mApp->mGamepadManager->GetPrimaryState();
+		aGamepadState = mApp->mGamepadManager->GetPrimaryInput();
 	UpdateGamepad(aGamepadState);
 	MarkDirty();
 }
@@ -1256,7 +1256,7 @@ void SeedChooserScreen::OpenImitaterDialog()
 	mApp->mWidgetManager->SetFocus(aDialog);
 }
 
-void SeedChooserScreen::UpdateGamepad(const Sexy::GamepadState* theState)
+void SeedChooserScreen::UpdateGamepad(const Sexy::GamepadInputState* theState)
 {
 	if (theState == nullptr)
 	{
@@ -1303,21 +1303,21 @@ void SeedChooserScreen::UpdateGamepad(const Sexy::GamepadState* theState)
 	else
 		mGamepadBankIndex = std::clamp(mGamepadBankIndex, 0, mSeedsInBank - 1);
 
-	const bool aSouth = theState->buttons[GamepadButtonIndex(GamepadButton::South)];
-	const bool aEast = theState->buttons[GamepadButtonIndex(GamepadButton::East)];
-	const bool aStart = theState->buttons[GamepadButtonIndex(GamepadButton::Start)];
-	const bool aWest = theState->buttons[GamepadButtonIndex(GamepadButton::West)];
-	const bool aNorth = theState->buttons[GamepadButtonIndex(GamepadButton::North)];
-	const bool aBack = theState->buttons[GamepadButtonIndex(GamepadButton::Back)];
-	const bool aLeftStick = theState->buttons[GamepadButtonIndex(GamepadButton::LeftStick)];
-	const bool aLeftBumper = theState->buttons[GamepadButtonIndex(GamepadButton::LeftBumper)];
-	const bool aRightBumper = theState->buttons[GamepadButtonIndex(GamepadButton::RightBumper)];
-	const bool aDpadUp = theState->buttons[GamepadButtonIndex(GamepadButton::DpadUp)];
-	const bool aDpadDown = theState->buttons[GamepadButtonIndex(GamepadButton::DpadDown)];
-	const bool aDpadLeft = theState->buttons[GamepadButtonIndex(GamepadButton::DpadLeft)];
-	const bool aDpadRight = theState->buttons[GamepadButtonIndex(GamepadButton::DpadRight)];
-	const float aX = theState->axes[GamepadAxisIndex(GamepadAxis::LeftX)];
-	const float aY = theState->axes[GamepadAxisIndex(GamepadAxis::LeftY)];
+	const bool aSouth = theState->IsDown(GamepadAction::Confirm);
+	const bool aEast = theState->IsDown(GamepadAction::Cancel);
+	const bool aStart = theState->IsDown(GamepadAction::MenuStart);
+	const bool aWest = theState->IsDown(GamepadAction::ContextWest);
+	const bool aNorth = theState->IsDown(GamepadAction::ContextNorth);
+	const bool aBack = theState->IsDown(GamepadAction::MenuBack);
+	const bool aLeftStick = theState->IsDown(GamepadAction::LeftStickClick);
+	const bool aLeftBumper = theState->IsDown(GamepadAction::LeftShoulder);
+	const bool aRightBumper = theState->IsDown(GamepadAction::RightShoulder);
+	const bool aDpadUp = theState->IsDown(GamepadAction::NavigateUp);
+	const bool aDpadDown = theState->IsDown(GamepadAction::NavigateDown);
+	const bool aDpadLeft = theState->IsDown(GamepadAction::NavigateLeft);
+	const bool aDpadRight = theState->IsDown(GamepadAction::NavigateRight);
+	const float aX = theState->GetAxis(GamepadAxis::LeftX);
+	const float aY = theState->GetAxis(GamepadAxis::LeftY);
 	const bool aNeutral = !aSouth && !aEast && !aStart && !aWest && !aNorth && !aBack && !aLeftStick
 		&& !aLeftBumper && !aRightBumper
 		&& !aDpadUp && !aDpadDown && !aDpadLeft && !aDpadRight

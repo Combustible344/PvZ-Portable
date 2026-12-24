@@ -30,7 +30,7 @@ using namespace Sexy;
 
 class LawnApp;
 class GameButton;
-namespace Sexy { struct GamepadState; }
+namespace Sexy { struct GamepadInputState; }
 
 class AchievementScreenItem {
 public:
@@ -86,7 +86,7 @@ public:
 	void				DrawAwardSeed(Graphics* g);
 	void				Draw(Graphics* g) override;
 	void				Update() override;
-	void				UpdateGamepad(const Sexy::GamepadState* theState);
+	void				UpdateGamepad(const Sexy::GamepadInputState* theState);
 	void				DrawGamepadFocus(Graphics* g);
 	void				AddedToManager(WidgetManager* theWidgetManager) override { Widget::AddedToManager(theWidgetManager); }
 	void				RemovedFromManager(WidgetManager* theWidgetManager) override { Widget::RemovedFromManager(theWidgetManager); }

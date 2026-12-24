@@ -5822,9 +5822,9 @@ void Board::Update()
 	UpdateGame();
 	if (mGamepadCursor != nullptr)
 	{
-		const GamepadState* aGamepadState = nullptr;
+		const GamepadInputState* aGamepadState = nullptr;
 		if (mApp->IsGameplayGamepadInputActive() && mApp->mGamepadManager != nullptr)
-			aGamepadState = mApp->mGamepadManager->GetPrimaryState();
+			aGamepadState = mApp->mGamepadManager->GetPrimaryInput();
 		mGamepadCursor->Update(aGamepadState);
 	}
 	UpdateFog();

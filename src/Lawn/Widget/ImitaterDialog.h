@@ -28,7 +28,7 @@
 class ToolTipWidget;
 namespace Sexy
 {
-struct GamepadState;
+	struct GamepadInputState;
 }
 
 class ImitaterDialog : public LawnDialog
@@ -50,7 +50,7 @@ public:
 	void         RemoveToolTip();
 	void                    MouseDown(int x, int y, int theClickCount) override;
 	void                    MouseUp(int, int, int) override{}
-	void                    UpdateGamepad(const Sexy::GamepadState* theState);
+	void                    UpdateGamepad(const Sexy::GamepadInputState* theState);
 
 private:
 	void                    MoveGamepadSeed(int theColumnDelta, int theRowDelta);

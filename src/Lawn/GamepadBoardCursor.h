@@ -34,7 +34,7 @@ namespace Sexy
 {
 class Graphics;
 class Image;
-struct GamepadState;
+struct GamepadInputState;
 }
 
 // In-level gamepad control: one cursor selects a seed packet in the bank and a
@@ -48,7 +48,7 @@ public:
 
 	// Called after Board::UpdateGame. A null state means gameplay gamepad
 	// control is unavailable (no controller, dialog, pause, cutscene, ...).
-	void Update(const Sexy::GamepadState* theState);
+	void Update(const Sexy::GamepadInputState* theState);
 	void Draw(Sexy::Graphics& theGraphics);
 	void NotifyMouseInput();
 	void SyncCobCannonAim();
@@ -57,7 +57,7 @@ public:
 	int GetGridY() const { return mGridY; }
 
 private:
-	int ReadNavigationDirection(const Sexy::GamepadState& theState);
+	int ReadNavigationDirection(const Sexy::GamepadInputState& theState);
 	void MoveSlot(int theDelta);
 	void MoveGrid(int theDirection);
 	void PickAndPlant();

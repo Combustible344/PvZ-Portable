@@ -39,7 +39,7 @@ class LawnApp;
 class NewLawnButton;
 namespace Sexy
 {
-struct GamepadState;
+	struct GamepadInputState;
 }
 
 class StoreScreen : public Dialog
@@ -130,7 +130,7 @@ public:
 	void                        MouseDown(int x, int y, int theClickCount) override;
 	void             EnableButtons(bool theEnable);
 	void                        SetupForIntro(int theDialogIndex);
-	void                        UpdateGamepad(const Sexy::GamepadState* theState);
+	void                        UpdateGamepad(const Sexy::GamepadInputState* theState);
 };
 
 class StoreScreenOverlay : public Widget
