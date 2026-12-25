@@ -44,6 +44,8 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
+import android.window.SplashScreen;
+import android.window.SplashScreenView;
 
 import java.io.File;
 import java.util.Arrays;
@@ -51,8 +53,10 @@ import java.util.Arrays;
 public class PvZPortableActivity extends NativeActivity {
     private static final String TAG = "PvZPortable";
     private static volatile PvZPortableActivity sInstance;
+    private static volatile boolean sGameReady;
     private View mInputView;
     private View mPreviousFocusView;
+    private SplashScreenView mHeldSplashView;
 
     private static native void nativeCommitText(String text);
     private static native void nativeKeyEvent(int keyCode, int action);
@@ -72,6 +76,25 @@ public class PvZPortableActivity extends NativeActivity {
             activity.mInputView.requestFocus();
             InputMethodManager imm = activity.getSystemService(InputMethodManager.class);
             if (imm != null) imm.showSoftInput(activity.mInputView, 0);
+        });
+    }
+
+    /**
+     * Called from the native title screen as soon as the first real intro frame
+     * is available. Releases the system splash view that we held across the
+     * native startup so the launcher is never exposed through an empty window.
+     */
+    public static void notifyGameReady() {
+        sGameReady = true;
+        final PvZPortableActivity activity = sInstance;
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            if (activity != sInstance || !sGameReady) return;
+            SplashScreenView view = activity.mHeldSplashView;
+            if (view != null) {
+                activity.mHeldSplashView = null;
+                view.remove();
+            }
         });
     }
 
@@ -173,6 +196,7 @@ public class PvZPortableActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         sInstance = this;
+        sGameReady = false;
         File extDir = getExternalFilesDir(null);
         if (extDir != null && !extDir.exists()) extDir.mkdirs();
         Log.i(TAG, "Resource dir: " + (extDir != null ? extDir.getAbsolutePath() : "null"));
@@ -182,6 +206,19 @@ public class PvZPortableActivity extends NativeActivity {
             startActivity(new Intent(this, ResourceImportActivity.class));
             finish();
             return;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            SplashScreen splashScreen = getSplashScreen();
+            if (splashScreen != null) {
+                splashScreen.setOnExitAnimationListener(view -> {
+                    if (sGameReady) {
+                        view.remove();
+                    } else {
+                        mHeldSplashView = view;
+                    }
+                });
+            }
         }
 
         super.onCreate(savedInstanceState);
@@ -204,6 +241,7 @@ public class PvZPortableActivity extends NativeActivity {
     @Override
     protected void onDestroy() {
         if (sInstance == this) sInstance = null;
+        mHeldSplashView = null;
         super.onDestroy();
     }
 

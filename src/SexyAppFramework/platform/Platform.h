@@ -42,6 +42,11 @@ PlatformBackend* GetPlatform();
 // called before InitializePlatform (and from Platform.cpp itself).
 void PlatformWriteDebugOutput(std::string_view theText);
 
+// Android uses this to keep the system splash screen visible until the game
+// has an actual intro frame to show, instead of revealing the launcher behind
+// a not-yet-drawn native window. Other platforms treat it as a no-op.
+void PlatformNotifyGameReady();
+
 inline uint32_t PlatformGetTicks()
 {
 	return static_cast<uint32_t>(GetPlatform()->GetTicksMs());

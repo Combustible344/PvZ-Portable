@@ -52,6 +52,7 @@ TitleScreen::TitleScreen(LawnApp* theApp)
 	mNeedShowRegisterBox = false;
 	mLoadingThreadComplete = false;
 	mDrawnYet = false;
+	mSplashReleased = false;
 	mNeedToInit = true;
 	mQuickLoadKey = KeyCode::KEYCODE_UNKNOWN;
 	mDisplayPartnerLogo = mApp->GetBoolean("DisplayPartnerLogo", false);
@@ -100,6 +101,15 @@ void TitleScreen::Draw(Graphics* g)
 		}
 
 		return;
+	}
+
+	if (!mSplashReleased)
+	{
+		// The splash screen must stay up while loading, otherwise the system
+		// removes it before this first real intro frames is ready and exposes
+		// the launcher/wallpaper for a moment ("transparent flash").
+		mSplashReleased = true;
+		PlatformNotifyGameReady();
 	}
 
 	if (mTitleState == TitleState::TITLESTATE_POPCAP_LOGO)

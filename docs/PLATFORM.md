@@ -92,6 +92,12 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   devices. When the native window is recreated, the Vulkan backend rebuilds
   its surface and swapchain; EGL output keeps its context and recreates only
   the window surface.
+- On Android 13+, `PvZPortableActivity` intercepts the system splash exit and
+  holds its `SplashScreenView` until `TitleScreen` is about to draw the first
+  PopCap-logo frame; `PlatformNotifyGameReady()` calls the Java
+  `notifyGameReady()` hook via JNI to release it. The activity uses the
+  opaque black `PvZPortableTheme` (including the API 31+ splash background)
+  so startup never exposes a transparent window or the launcher during loading.
 - Android clipboard access and message boxes use the Java framework through
   JNI (`ClipboardManager` and an `AlertDialog`).
 - Android gamepad buttons/axes arrive through NativeActivity's input callback

@@ -32,6 +32,7 @@ namespace Sexy
 {
 
 void SetAndroidApp(android_app* theApp);
+void NotifyAndroidGameReady();
 
 class AndroidPlatformBackend : public PlatformBackend
 {

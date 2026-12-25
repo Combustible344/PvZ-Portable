@@ -112,4 +112,11 @@ void PlatformWriteDebugOutput(std::string_view theText)
 #endif
 }
 
+void PlatformNotifyGameReady()
+{
+#ifdef __ANDROID__
+	NotifyAndroidGameReady();
+#endif
+}
+
 } // namespace Sexy

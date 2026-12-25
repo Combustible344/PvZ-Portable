@@ -67,6 +67,7 @@ public:
 	bool					mNeedRegister;
 	bool					mNeedShowRegisterBox;
 	bool					mDrawnYet;
+	bool					mSplashReleased;
 	bool					mNeedToInit;
 	float					mPrevLoadingPercent;
 	TitleState				mTitleState;

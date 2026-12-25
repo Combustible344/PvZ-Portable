@@ -1387,6 +1387,11 @@ void AndroidPlatformBackend::SetAudioPaused(bool thePaused)
 	SetSoftwareAudioPaused(mImpl->audioPaused || mImpl->backgroundPaused);
 }
 
+void NotifyAndroidGameReady()
+{
+	CallActivityStaticVoid("notifyGameReady");
+}
+
 } // namespace Sexy
 
 namespace
