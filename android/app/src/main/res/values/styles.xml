@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="PvZPortableTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen">
+        <!-- Keep the activity window opaque while the native renderer starts.
+             The inherited platform window background can be device-overlaid
+             with a transparent value, briefly exposing the desktop after the
+             system splash exits and before the first Vulkan frame. -->
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorBackground">@android:color/black</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+</resources>

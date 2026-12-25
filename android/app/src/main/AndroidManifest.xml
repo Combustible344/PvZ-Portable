@@ -20,7 +20,7 @@
 
         <activity
             android:name=".PvZPortableActivity"
-            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:theme="@style/PvZPortableTheme"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode"
             android:exported="true"
             android:hardwareAccelerated="true"
