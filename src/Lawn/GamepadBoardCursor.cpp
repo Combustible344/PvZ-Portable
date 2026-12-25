@@ -1686,7 +1686,8 @@ void GamepadBoardCursor::Update(const GamepadInputState* theState)
 
 	if (aEast && mBoard->mApp->IsWhackAZombieLevel())
 	{
-		// B has no board action in Whack a Zombie (the hammer is on X).
+		// With no seed selected, B has no board action in Whack a Zombie (the
+		// hammer is on X). A held seed was already returned by the branch above.
 		// Don't enter the generic shovel-hold path: while that branch is
 		// held it skips RefreshCursorVisuals, letting CursorObject::Update
 		// drag the hammer back to the last mouse/touch position.

@@ -239,9 +239,11 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
     resting mouse; its animation also keeps updating when `mMouseIn` is false
     in touch/gamepad-only Android sessions); Vasebreaker calls
     `Challenge::ScaryPotterMalletPot` for
-    the vase under the cursor. East/B is ignored in Whack a Zombie so it never
-    enters the shovel-hold path or lets the hammer follow the last mouse
-    position. South/A remains the seed-slot action. In Whack
+    the vase under the cursor. When no seed is selected, East/B is ignored in
+    Whack a Zombie so it never enters the shovel-hold path or lets the hammer
+    follow the last mouse position; a selected seed is still cleared first by
+    the common B cancellation branch above. South/A remains the seed-slot
+    action. In Whack
     a Zombie that includes picking a seed-bank packet while the resting cursor
     is the hammer. Both modes hide the seed bank until some sun has been
     collected, and LB/RB do not select cards that are still off-screen. In
