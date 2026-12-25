@@ -173,6 +173,7 @@ private:
 	void					GfxSubmit();
 	void					GfxEnsureSpace(int theAdditional);
 	void					GfxFlush();
+	void					DiscardBufferedDraw();
 	void					DrawPolyClipped(const Rect* clip, const VertexList& list);
 	void					DoPolyTextureClip(VertexList& list);
 };

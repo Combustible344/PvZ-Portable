@@ -1095,6 +1095,21 @@ void VulkanBackend::Impl::DestroySwapchainResources()
 {
 	if (device == VK_NULL_HANDLE)
 		return;
+	// A surface can be lost between submit calls, while a command buffer still
+	// has a render pass open. Close that abandoned recording before destroying
+	// the render pass and swapchain; a later PresentFrame would otherwise call
+	// vkCmdEndRenderPass on a destroyed render pass and crash the Adreno driver.
+	if (frameActive)
+	{
+		VkCommandBuffer aCommandBuffer = commandBuffers[currentFrame];
+		if (aCommandBuffer != VK_NULL_HANDLE)
+		{
+			vk.vkCmdEndRenderPass(aCommandBuffer);
+			vk.vkEndCommandBuffer(aCommandBuffer);
+		}
+		frameActive = false;
+		LogInfoLn("Vulkan: discarded unfinished frame for swapchain recreation");
+	}
 	for (VkFramebuffer framebuffer : framebuffers)
 		vk.vkDestroyFramebuffer(device, framebuffer, nullptr);
 	framebuffers.clear();

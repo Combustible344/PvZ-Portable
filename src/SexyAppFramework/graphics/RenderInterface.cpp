@@ -358,7 +358,13 @@ bool RenderInterface::RecreateSurface()
 {
 	if (mBackend == nullptr)
 		return false;
-	GfxFlush();
+	// Draw commands recorded before the surface was lost belong to the old
+	// target. Do not submit them here: on Vulkan, GfxFlush would begin a frame
+	// on the old swapchain that is still active when the backend destroys the
+	// render pass/swapchain, so the next PresentFrame ends a dead render pass.
+	// The caller marks every widget dirty after this call and regenerates the
+	// complete frame on the new surface.
+	DiscardBufferedDraw();
 	if (!mBackend->RecreateSurface())
 	{
 		LogErrorLn("Failed to recreate render surface for {}", mBackend->GetName());
@@ -545,6 +551,14 @@ void RenderInterface::GfxFlush()
 {
 	GfxEnd();
 	GfxSubmit();
+}
+
+void RenderInterface::DiscardBufferedDraw()
+{
+	mVertexModeActive = false;
+	mPrimitiveStart = 0;
+	mNumVertices = 0;
+	mDrawCommands.clear();
 }
 
 TextureData* RenderInterface::CreateImageTexture(MemoryImage* theImage)
