@@ -1668,6 +1668,22 @@ void GamepadBoardCursor::Update(const GamepadInputState* theState)
 		return;
 	}
 
+	if (aEast && mBoard->mCursorObject != nullptr && mBoard->IsPlantInCursor())
+	{
+		// B immediately puts a carried seed back (or cancels the garden tool
+		// selection) before the generic shovel-hold path. Do not wait for the
+		// 350 ms charge: the first press only clears the selection, and the
+		// same press must not also pick up/dig with the shovel.
+		if (!mShovelHeld)
+		{
+			mShovelHeld = true;
+			mShovelDigTriggered = true;
+			mBoard->RefreshSeedPacketFromCursor();
+			RefreshCursorVisuals();
+		}
+		return;
+	}
+
 	if (aEast && mBoard->mApp->IsWhackAZombieLevel())
 	{
 		// B has no board action in Whack a Zombie (the hammer is on X).

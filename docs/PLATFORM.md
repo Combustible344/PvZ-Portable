@@ -144,8 +144,11 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   South/A fires through `MouseDownCobcannonFire` after the same 30-tick
   guard as the mouse, and East/B cancels aiming. The crosshair keeps the
   mouse cursor's visual anchor and follows the same 90 ms grid-slide
-  animation as the gamepad bracket, so the two move together. East /
-  B cancels a held seed, then is a hold-to-dig command: holding it for about
+  animation as the gamepad bracket, so the two move together. When a seed is
+  selected in the cursor but has not been planted, the first East/B press
+  immediately returns it through `RefreshSeedPacketFromCursor` and consumes
+  that press without touching the shovel. With no seed selected, East/B is a
+  hold-to-dig command: holding it for about
   350 ms picks up the shovel and applies it to the current cell through the
   existing `PickUpTool` / `MouseDownWithTool` path exactly once; releasing
   earlier cancels. During the hold the bracket squeezes inward as a charge
