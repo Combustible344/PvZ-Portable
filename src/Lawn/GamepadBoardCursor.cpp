@@ -1655,25 +1655,12 @@ void GamepadBoardCursor::Update(const GamepadInputState* theState)
 	}
 
 	if (aEast && mBoard->mCursorObject != nullptr
-		&& mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_COBCANNON_TARGET)
+		&& (mBoard->IsPlantInCursor()
+			|| mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_COBCANNON_TARGET))
 	{
-		// B cancels cob-cannon aiming instead of starting a shovel hold.
-		if (!mShovelHeld)
-		{
-			mShovelHeld = true;
-			mShovelDigTriggered = true;
-			mBoard->ClearCursor();
-			RefreshCursorVisuals();
-		}
-		return;
-	}
-
-	if (aEast && mBoard->mCursorObject != nullptr && mBoard->IsPlantInCursor())
-	{
-		// B immediately puts a carried seed back (or cancels the garden tool
-		// selection) before the generic shovel-hold path. Do not wait for the
-		// 350 ms charge: the first press only clears the selection, and the
-		// same press must not also pick up/dig with the shovel.
+		// Mirror the mouse cancel path: return a selected seed to its bank or
+		// seed coin, and cancel a Cob Cannon aim. RefreshSeedPacketFromCursor
+		// also clears the remaining non-bank plant cursor states.
 		if (!mShovelHeld)
 		{
 			mShovelHeld = true;
@@ -1684,45 +1671,45 @@ void GamepadBoardCursor::Update(const GamepadInputState* theState)
 		return;
 	}
 
-	if (aEast && mBoard->mApp->IsWhackAZombieLevel())
-	{
-		// With no seed selected, B has no board action in Whack a Zombie (the
-		// hammer is on X). A held seed was already returned by the branch above.
-		// Don't enter the generic shovel-hold path: while that branch is
-		// held it skips RefreshCursorVisuals, letting CursorObject::Update
-		// drag the hammer back to the last mouse/touch position.
-		mShovelHeld = false;
-		mShovelDigTriggered = false;
-	}
-	else if (aEast)
+	if (aEast && (IsZenGarden() || IsTreeOfWisdom()))
 	{
 		if (!mShovelHeld)
 		{
 			mShovelHeld = true;
-			mShovelDigTriggered = false;
-			if (IsZenGarden() || IsTreeOfWisdom())
+			mShovelDigTriggered = true;
+			if (mBoard->mCursorObject != nullptr
+				&& mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL)
 			{
-				if (mBoard->mCursorObject != nullptr
-					&& mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL)
-				{
-					mBoard->ClearCursor();
-					RefreshCursorVisuals();
-				}
-				else
-				{
-					OpenBoardMenu();
-				}
-				return;
+				mBoard->ClearCursor();
+				RefreshCursorVisuals();
 			}
-			if (mBoard->mShowShovel && mBoard->CanInteractWithBoardButtons())
-				mShovelHoldStart = PlatformGetTicks();
 			else
-				mShovelDigTriggered = true;
+				OpenBoardMenu();
+		}
+		return;
+	}
+
+	if (aEast)
+	{
+		// The hold-to-dig shortcut exists only where the level actually
+		// exposes a usable shovel. Modes without one (Whack a Zombie, Wallnut
+		// Bowling, Beghouled, ...) simply keep updating the gamepad cursor
+		// after the selection-cancel branches above instead of entering a
+		// shovel-hold state that would freeze cursor visuals.
+		if (!mBoard->mShowShovel || !mBoard->CanInteractWithBoardButtons())
+		{
 			RefreshCursorVisuals();
 			return;
 		}
-
-		if (!IsZenGarden() && !IsTreeOfWisdom() && !mShovelDigTriggered
+		if (!mShovelHeld)
+		{
+			mShovelHeld = true;
+			mShovelDigTriggered = false;
+			mShovelHoldStart = PlatformGetTicks();
+			RefreshCursorVisuals();
+			return;
+		}
+		if (!mShovelDigTriggered
 			&& PlatformGetTicks() - mShovelHoldStart >= kShovelHoldDelayMs)
 		{
 			// B is now a dig command rather than an instant click. Keep the

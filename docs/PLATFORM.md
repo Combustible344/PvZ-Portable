@@ -144,11 +144,14 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   South/A fires through `MouseDownCobcannonFire` after the same 30-tick
   guard as the mouse, and East/B cancels aiming. The crosshair keeps the
   mouse cursor's visual anchor and follows the same 90 ms grid-slide
-  animation as the gamepad bracket, so the two move together. When a seed is
-  selected in the cursor but has not been planted, the first East/B press
-  immediately returns it through `RefreshSeedPacketFromCursor` and consumes
-  that press without touching the shovel. With no seed selected, East/B is a
-  hold-to-dig command: holding it for about
+  animation as the gamepad bracket, so the two move together. For a seed or a
+  pending Cob Cannon aim, the first East/B press mirrors the mouse cancel path
+  through `RefreshSeedPacketFromCursor`, which returns bank/coin seeds and
+  clears the other cursor states; that press is consumed without touching the
+  shovel. With no selection, East/B is a hold-to-dig command only when the
+  board actually exposes a usable shovel (`mShowShovel` and
+  `CanInteractWithBoardButtons()`); modes without one leave B as a no-op
+  instead of entering shovel-hold state. Holding it for about
   350 ms picks up the shovel and applies it to the current cell through the
   existing `PickUpTool` / `MouseDownWithTool` path exactly once; releasing
   earlier cancels. During the hold the bracket squeezes inward as a charge
@@ -239,10 +242,10 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
     resting mouse; its animation also keeps updating when `mMouseIn` is false
     in touch/gamepad-only Android sessions); Vasebreaker calls
     `Challenge::ScaryPotterMalletPot` for
-    the vase under the cursor. When no seed is selected, East/B is ignored in
-    Whack a Zombie so it never enters the shovel-hold path or lets the hammer
-    follow the last mouse position; a selected seed is still cleared first by
-    the common B cancellation branch above. South/A remains the seed-slot
+    the vase under the cursor. Whack a Zombie does not expose a shovel
+    (`mShowShovel` is false), so after the common selection-cancellation branch
+    B is a no-op and never enters the shovel-hold path or lets the hammer
+    follow the last mouse position. South/A remains the seed-slot
     action. In Whack
     a Zombie that includes picking a seed-bank packet while the resting cursor
     is the hammer. Both modes hide the seed bank until some sun has been
