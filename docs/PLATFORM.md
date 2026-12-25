@@ -142,7 +142,10 @@ drawable size, GL entry points, or Vulkan surface; they never read input.
   ready Cob Cannon, South/A selects it through `Plant::MouseDown` and enters
   the `COBCANNON_TARGET` aim cursor; Dpad/stick moves the aim with the grid,
   South/A fires through `MouseDownCobcannonFire` after the same 30-tick
-  guard as the mouse, and East/B cancels aiming. The crosshair keeps the
+  guard as the mouse, and East/B cancels aiming. Moving the seed-slot cursor
+  with LB/RB (or LT/RT) cancels the aim through
+  `RefreshSeedPacketFromCursor` before changing slots, so a following South/A
+  picks the selected seed instead of firing the Cob Cannon. The crosshair keeps the
   mouse cursor's visual anchor and follows the same 90 ms grid-slide
   animation as the gamepad bracket, so the two move together. For a seed or a
   pending Cob Cannon aim, the first East/B press mirrors the mouse cancel path

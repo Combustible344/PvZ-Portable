@@ -1619,6 +1619,15 @@ void GamepadBoardCursor::Update(const GamepadInputState* theState)
 			RefreshCursorVisuals();
 			return;
 		}
+		if (mBoard->mCursorObject != nullptr
+			&& mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_COBCANNON_TARGET)
+		{
+			// Moving the seed-slot cursor means the player is returning to
+			// seed selection. Cancel the Cob Cannon aim before changing slots so
+			// the following A press picks/plants a seed instead of firing the
+			// still-active cannon target.
+			mBoard->RefreshSeedPacketFromCursor();
+		}
 		MoveSlot(aSlotDelta);
 		if (IsBeghouled())
 			ClearBeghouledSelection();
