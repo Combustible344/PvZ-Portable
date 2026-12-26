@@ -1250,21 +1250,6 @@ void GamepadBoardCursor::RefreshCursorVisuals()
 				aSelectedPlant->mHighlighted = true;
 		}
 	}
-
-	if (mUsingGamepad && mBoard->mApp->IsScaryPotterLevel())
-	{
-		// Board::UpdateMousePosition normally marks the vase under the mouse
-		// pointer. While the gamepad owns the cursor, replace that stale hover
-		// highlight with the vase under the gamepad grid cursor.
-		GridItem* aFocusedPot = mBoard->GetGridItemAt(
-			GridItemType::GRIDITEM_SCARY_POT, mGridX, mGridY);
-		for (GridItem* aGridItem : mBoard->mGridItems)
-		{
-			if (aGridItem != nullptr && !aGridItem->mDead
-				&& aGridItem->mGridItemType == GridItemType::GRIDITEM_SCARY_POT)
-				aGridItem->mHighlighted = aGridItem == aFocusedPot;
-		}
-	}
 }
 
 void GamepadBoardCursor::Update(const GamepadInputState* theState)
