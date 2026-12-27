@@ -276,6 +276,55 @@ namespace
 		return 0;
 	}
 
+	int LuaUiInputText(lua_State* theLua)
+	{
+		const char* aLabel = luaL_checkstring(theLua, 1);
+		size_t aLength = 0;
+		const char* aValue = luaL_optlstring(theLua, 2, "", &aLength);
+		const lua_Number aWidth = luaL_optnumber(theLua, 3, 0.0);
+		if (aLabel == nullptr || aLabel[0] == '\0')
+			aLabel = "##pvz_ui_input";
+		constexpr size_t kMaxBufferBytes = 1024 * 1024;
+		const size_t aBufferSize = std::min(kMaxBufferBytes,
+			std::max<size_t>(4096, aLength + 1024));
+		std::vector<char> aBuffer(aBufferSize, '\0');
+		const size_t aCopyLength = std::min(aLength, aBufferSize - 1);
+		std::memcpy(aBuffer.data(), aValue != nullptr ? aValue : "", aCopyLength);
+		if (aWidth > 0.0)
+			ImGui::PushItemWidth(static_cast<float>(aWidth));
+		const bool aChanged = ImGui::InputText(aLabel, aBuffer.data(), aBuffer.size());
+		if (aWidth > 0.0)
+			ImGui::PopItemWidth();
+		lua_pushstring(theLua, aBuffer.data());
+		lua_pushboolean(theLua, aChanged ? 1 : 0);
+		return 2;
+	}
+
+	int LuaUiInputTextMultiline(lua_State* theLua)
+	{
+		const char* aLabel = luaL_checkstring(theLua, 1);
+		size_t aLength = 0;
+		const char* aValue = luaL_optlstring(theLua, 2, "", &aLength);
+		const lua_Number aWidth = luaL_optnumber(theLua, 3, 0.0);
+		const lua_Number aHeight = luaL_optnumber(theLua, 4, 80.0);
+		if (aLabel == nullptr || aLabel[0] == '\0')
+			aLabel = "##pvz_ui_input_multiline";
+		constexpr size_t kMaxBufferBytes = 1024 * 1024;
+		const size_t aBufferSize = std::min(kMaxBufferBytes,
+			std::max<size_t>(8192, aLength + 4096));
+		std::vector<char> aBuffer(aBufferSize, '\0');
+		const size_t aCopyLength = std::min(aLength, aBufferSize - 1);
+		std::memcpy(aBuffer.data(), aValue != nullptr ? aValue : "", aCopyLength);
+		const float aWidgetWidth = aWidth > 0.0
+			? static_cast<float>(aWidth) : ImGui::GetContentRegionAvail().x;
+		const float aWidgetHeight = aHeight > 0.0 ? static_cast<float>(aHeight) : 80.0f;
+		const bool aChanged = ImGui::InputTextMultiline(aLabel, aBuffer.data(), aBuffer.size(),
+			ImVec2(aWidgetWidth, aWidgetHeight));
+		lua_pushstring(theLua, aBuffer.data());
+		lua_pushboolean(theLua, aChanged ? 1 : 0);
+		return 2;
+	}
+
 	int LuaGetVersion(lua_State* theLua)
 	{
 		lua_pushstring(theLua, PVZP_VERSION);
@@ -1279,7 +1328,7 @@ namespace
 		lua_pop(theLua, 1);
 
 		lua_newtable(theLua);
-		lua_pushinteger(theLua, 9);
+		lua_pushinteger(theLua, 10);
 		lua_setfield(theLua, -2, "api_version");
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");
@@ -1323,6 +1372,8 @@ namespace
 			{ "off", &LuaOffEvent },
 			{ "reload", &LuaRequestReload },
 			{ "log", &LuaLog },
+			{ "ui_input_text", &LuaUiInputText },
+			{ "ui_input_text_multiline", &LuaUiInputTextMultiline },
 		};
 		for (const auto& aFunction : aFunctions)
 		{

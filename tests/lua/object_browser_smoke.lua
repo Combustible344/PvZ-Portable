@@ -99,6 +99,10 @@ imgui = {
     Button = function(label)
         return imguiState.buttons[label] == true
     end,
+    SmallButton = function(_label)
+        return false
+    end,
+    SetClipboardText = function(_text) end,
     SameLine = function() end,
     Separator = function() end,
     BeginChild = function()
@@ -111,7 +115,7 @@ imgui = {
 }
 
 pvz = {
-    api_version = 9,
+    api_version = 10,
     logs = {},
     log = function(text)
         pvz.logs[#pvz.logs + 1] = tostring(text)
@@ -138,6 +142,12 @@ pvz = {
             return identities[value] and identities[value].address or 0
         end,
     },
+    ui_input_text_multiline = function(_label, value, _width, _height)
+        if imguiState.consoleInput ~= nil then
+            return imguiState.consoleInput, true
+        end
+        return value, false
+    end,
 }
 
 ImGuiTreeNodeFlags_OpenOnArrow = 1
@@ -162,7 +172,8 @@ local function frame(patterns, buttons)
     imguiState.buttons = buttons or {}
     on_imgui()
     assert(imguiState.nodeTrue == imguiState.pops, "unbalanced TreePop")
-    assert(imguiState.childBegins == 1 and imguiState.childEnds == 1, "unbalanced child")
+    assert(imguiState.childBegins == imguiState.childEnds and imguiState.childBegins >= 1,
+        "unbalanced child")
 end
 
 local function hasText(needle)
@@ -206,5 +217,10 @@ frame({ "Reflected classes", "Board", "Fields (4)", "Methods (2)" }, {})
 assert(infoCalls.Board == 1)
 assert(hasText("mSunMoney : int [w]"))
 assert(hasText("void MouseDown(int x, int y, int clickCount)"))
+
+-- Running an expression in the quick-use console uses the reflection handles.
+imguiState.consoleInput = "app.mWidth + 7"
+frame({}, { ["Run##object_browser_console_run"] = true })
+assert(hasText("807"))
 
 print("object_browser_smoke: OK")
