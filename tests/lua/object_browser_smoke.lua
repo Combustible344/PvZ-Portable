@@ -111,7 +111,7 @@ imgui = {
 }
 
 pvz = {
-    api_version = 9,
+    api_version = 10,
     logs = {},
     log = function(text)
         pvz.logs[#pvz.logs + 1] = tostring(text)

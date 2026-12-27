@@ -26,7 +26,7 @@ namespace PvzpImGuiHost
 	void OnMouseWheel(float theDelta);
 	void OnMouseLeave();
 
-	// Keyboard forwarding for edits in the script-manager layout.
+	// Keyboard forwarding for ImGui text inputs in on_imgui() plugin tabs.
 	bool IsCapturingText();
 	bool OnKeyDown(int theKey, unsigned int theModifiers);
 	bool OnKeyUp(int theKey, unsigned int theModifiers);

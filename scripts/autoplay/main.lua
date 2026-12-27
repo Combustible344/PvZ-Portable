@@ -556,86 +556,92 @@ function on_tick()
     llm_tick()
 end
 
-function ui_layout()
-    local items = {}
+local function set_autoplay_enabled(aValue)
+    if aValue ~= true then
+        resume_after_llm()
+    end
+    state.enabled = aValue == true
+    state.llm_next_at = 0
+    state.llm_phase_log = nil
+    if state.enabled then
+        state.warned.llm_config = nil
+        state.llm_last_result = nil
+        state.llm_history = {}
+    end
+    log("autoplay %s", state.enabled and "enabled" or "disabled")
+end
+
+local function log_text(aLines)
+    if #aLines == 0 then
+        return "(no log yet)"
+    end
+    local aResult = {}
+    for i = #aLines, 1, -1 do
+        aResult[#aResult + 1] = tostring(aLines[i])
+    end
+    return table.concat(aResult, "\n")
+end
+
+function on_imgui()
     local board = state.board_info
     if board == nil then
-        items[#items + 1] = { type = "text", text = "Waiting for a playing board..." }
+        imgui.TextUnformatted("Waiting for a playing board...")
     else
-        items[#items + 1] = { type = "text", text = string.format("Level %d   Wave %d/%d", board.level, board.wave, board.waves) }
-        items[#items + 1] = { type = "text", text = string.format("Sun %d   Plants %d   Zombies %d", board.sun, board.plants, board.zombies) }
+        imgui.TextUnformatted(string.format("Level %d   Wave %d/%d", board.level, board.wave, board.waves))
+        imgui.TextUnformatted(string.format("Sun %d   Plants %d   Zombies %d", board.sun, board.plants, board.zombies))
         if board.paused then
-            items[#items + 1] = { type = "text", text = "Game paused" }
+            imgui.TextUnformatted("Game paused")
         elseif board.level_complete then
-            items[#items + 1] = { type = "text", text = "Level complete" }
+            imgui.TextUnformatted("Level complete")
         else
-            items[#items + 1] = { type = "text", text = "Playing" }
+            imgui.TextUnformatted("Playing")
         end
     end
 
-    items[#items + 1] = { type = "separator" }
-    items[#items + 1] = { type = "text", text = "Cloud LLM (OpenAI-compatible)" }
-    items[#items + 1] = { type = "input", id = "llm_url", label = "Base URL", value = state.llm_url }
-    items[#items + 1] = { type = "input", id = "llm_model", label = "Model", value = state.llm_model }
-    items[#items + 1] = { type = "input", id = "llm_api_key", label = "API key", value = state.llm_api_key, password = true }
-    items[#items + 1] = { type = "separator" }
-    items[#items + 1] = {
-        type = "checkbox",
-        id = "enabled",
-        label = "Autoplay enabled",
-        value = state.enabled,
-    }
-    items[#items + 1] = {
-        type = "checkbox",
-        id = "llm_show_raw",
-        label = "Show raw content",
-        value = state.llm_show_raw,
-    }
-    items[#items + 1] = { type = "button", id = "llm_clear_log", label = "Clear logs" }
-    items[#items + 1] = { type = "separator" }
-    items[#items + 1] = {
-        type = "log",
-        id = "autoplay_log",
-        lines = state.llm_show_raw and state.raw_logs or state.logs,
-    }
-    return items
-end
-
-function on_ui_event(id, value)
-    if id == "enabled" then
-        if value ~= true then
-            resume_after_llm()
-        end
-        state.enabled = value == true
-        state.llm_next_at = 0
-        state.llm_phase_log = nil
-        if state.enabled then
-            state.warned.llm_config = nil
-            state.llm_last_result = nil
-            state.llm_history = {}
-        end
-        log("autoplay %s", state.enabled and "enabled" or "disabled")
-    elseif id == "llm_url" then
-        state.llm_url = value
+    imgui.Separator()
+    imgui.TextUnformatted("Cloud LLM (OpenAI-compatible)")
+    imgui.SetNextItemWidth(-1)
+    local aValue, aChanged = imgui.InputText("Base URL##autoplay_llm_url", state.llm_url)
+    if aChanged then
+        state.llm_url = aValue
         state.llm_next_at = 0
         state.warned.llm_config = nil
         save_llm_config()
-    elseif id == "llm_model" then
-        state.llm_model = value
+    end
+    imgui.SetNextItemWidth(-1)
+    aValue, aChanged = imgui.InputText("Model##autoplay_llm_model", state.llm_model)
+    if aChanged then
+        state.llm_model = aValue
         state.llm_next_at = 0
         state.warned.llm_config = nil
         save_llm_config()
-    elseif id == "llm_api_key" then
-        state.llm_api_key = value
+    end
+    imgui.SetNextItemWidth(-1)
+    aValue, aChanged = imgui.InputText("API key##autoplay_llm_api_key", state.llm_api_key, ImGuiInputTextFlags_Password)
+    if aChanged then
+        state.llm_api_key = aValue
         state.llm_next_at = 0
         state.warned.llm_config = nil
         save_llm_config()
-    elseif id == "llm_show_raw" then
-        state.llm_show_raw = value == true
-    elseif id == "llm_clear_log" then
+    end
+    imgui.Separator()
+    local aToggled, aEnabled = imgui.Checkbox("Autoplay enabled##autoplay_enabled", state.enabled)
+    if aToggled then
+        set_autoplay_enabled(aEnabled)
+    end
+    aToggled, aEnabled = imgui.Checkbox("Show raw content##autoplay_show_raw", state.llm_show_raw)
+    if aToggled then
+        state.llm_show_raw = aEnabled == true
+    end
+    if imgui.Button("Clear logs##autoplay_clear_log") then
         state.logs = {}
         state.raw_logs = {}
     end
+    imgui.Separator()
+    local aLogLines = state.llm_show_raw and state.raw_logs or state.logs
+    local aWidth, aHeight = imgui.GetContentRegionAvail()
+    imgui.InputTextMultiline("##autoplay_log", log_text(aLogLines), aWidth,
+        math.max(aHeight, 60), ImGuiInputTextFlags_ReadOnly)
 end
 
 local GRID_TYPE = { "void", "grass", "dirt", "pool", "high" }

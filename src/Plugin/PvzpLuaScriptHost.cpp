@@ -431,11 +431,10 @@ namespace
 			const bool aActive = aScript.mLua != nullptr;
 			bool aHasTick = false;
 			bool aHasImGui = false;
-			bool aHasLayout = false;
 			if (aScript.mLua != nullptr)
 			{
 				for (const auto& [aName, aResult] : std::initializer_list<std::pair<const char*, bool*>>{
-					{ "on_tick", &aHasTick }, { "on_imgui", &aHasImGui }, { "ui_layout", &aHasLayout } })
+					{ "on_tick", &aHasTick }, { "on_imgui", &aHasImGui } })
 				{
 					lua_getglobal(aScript.mLua, aName);
 					*aResult = lua_isfunction(aScript.mLua, -1);
@@ -454,7 +453,6 @@ namespace
 			SetTableBool(theLua, "active", aActive);
 			SetTableBool(theLua, "has_tick", aHasTick);
 			SetTableBool(theLua, "has_imgui", aHasImGui);
-			SetTableBool(theLua, "has_layout", aHasLayout);
 			SetTableBool(theLua, "error", aScript.mError);
 			lua_rawseti(theLua, -2, ++anIndex);
 		}
@@ -1247,6 +1245,49 @@ namespace
 		return 1;
 	}
 
+	int LuaImGuiInputText(lua_State* theLua)
+	{
+		const char* aLabel = luaL_checkstring(theLua, 1);
+		size_t aLength = 0;
+		const char* aValue = luaL_optlstring(theLua, 2, "", &aLength);
+		const ImGuiInputTextFlags aFlags = static_cast<ImGuiInputTextFlags>(luaL_optinteger(theLua, 3, 0));
+		if (aLabel[0] == '\0')
+			aLabel = "##pvz_input_text";
+		constexpr size_t kMaxBufferBytes = 1024 * 1024;
+		const size_t aBufferSize = std::min(kMaxBufferBytes,
+			std::max<size_t>(4096, aLength + 1024));
+		std::vector<char> aBuffer(aBufferSize, '\0');
+		const size_t aCopyLength = std::min(aLength, aBufferSize - 1);
+		std::memcpy(aBuffer.data(), aValue, aCopyLength);
+		const bool aChanged = ImGui::InputText(aLabel, aBuffer.data(), aBuffer.size(), aFlags);
+		lua_pushstring(theLua, aBuffer.data());
+		lua_pushboolean(theLua, aChanged ? 1 : 0);
+		return 2;
+	}
+
+	int LuaImGuiInputTextMultiline(lua_State* theLua)
+	{
+		const char* aLabel = luaL_checkstring(theLua, 1);
+		size_t aLength = 0;
+		const char* aValue = luaL_optlstring(theLua, 2, "", &aLength);
+		const float aWidth = static_cast<float>(luaL_optnumber(theLua, 3, 0.0));
+		const float aHeight = static_cast<float>(luaL_optnumber(theLua, 4, 0.0));
+		const ImGuiInputTextFlags aFlags = static_cast<ImGuiInputTextFlags>(luaL_optinteger(theLua, 5, 0));
+		if (aLabel[0] == '\0')
+			aLabel = "##pvz_input_text_multiline";
+		constexpr size_t kMaxBufferBytes = 1024 * 1024;
+		const size_t aBufferSize = std::min(kMaxBufferBytes,
+			std::max<size_t>(4096, aLength + 1024));
+		std::vector<char> aBuffer(aBufferSize, '\0');
+		const size_t aCopyLength = std::min(aLength, aBufferSize - 1);
+		std::memcpy(aBuffer.data(), aValue, aCopyLength);
+		const bool aChanged = ImGui::InputTextMultiline(aLabel, aBuffer.data(), aBuffer.size(),
+			ImVec2(aWidth, aHeight), aFlags);
+		lua_pushstring(theLua, aBuffer.data());
+		lua_pushboolean(theLua, aChanged ? 1 : 0);
+		return 2;
+	}
+
 	std::string NormalizeLuaPath(const std::filesystem::path& thePath)
 	{
 		std::string aPath = Sexy::PathToU8(thePath);
@@ -1279,7 +1320,7 @@ namespace
 		lua_pop(theLua, 1);
 
 		lua_newtable(theLua);
-		lua_pushinteger(theLua, 9);
+		lua_pushinteger(theLua, 10);
 		lua_setfield(theLua, -2, "api_version");
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");
@@ -1363,6 +1404,12 @@ namespace
 				lua_pushnil(theLua);
 				lua_setfield(theLua, -2, aName);
 			}
+			// String-buffer wrappers for ImGui's text inputs; the generated
+			// bindings do not cover functions that edit caller-owned buffers.
+			lua_pushcfunction(theLua, &LuaImGuiInputText);
+			lua_setfield(theLua, -2, "InputText");
+			lua_pushcfunction(theLua, &LuaImGuiInputTextMultiline);
+			lua_setfield(theLua, -2, "InputTextMultiline");
 		}
 		lua_pop(theLua, 1);
 	}
@@ -1607,224 +1654,26 @@ namespace
 		});
 	}
 
-	struct ScriptUiEvent
-	{
-		std::string mId;
-		bool mHasBool = false;
-		bool mBool = false;
-		bool mHasString = false;
-		std::string mString;
-	};
-
 	void DrawScriptUi(ScriptInstance& theScript)
 	{
 		lua_State* aLua = theScript.mLua;
 		if (aLua == nullptr)
 			return;
 		lua_getglobal(aLua, "on_imgui");
-		if (lua_isfunction(aLua, -1))
-		{
-			ArmInstructionBudget();
-			gCallingScript = &theScript;
-			const int aCallResult = lua_pcall(aLua, 0, 0, 0);
-			gCallingScript = nullptr;
-			if (aCallResult != LUA_OK)
-			{
-				SetLuaError("on_imgui", aLua);
-				theScript.mError = true;
-			}
-			return;
-		}
-		lua_pop(aLua, 1);
-		lua_getglobal(aLua, "ui_layout");
 		if (!lua_isfunction(aLua, -1))
 		{
 			lua_pop(aLua, 1);
-			ImGui::TextUnformatted("This script does not define ui_layout().");
+			ImGui::TextUnformatted("This script does not define on_imgui().");
 			return;
 		}
 		ArmInstructionBudget();
 		gCallingScript = &theScript;
-		const int aCallResult = lua_pcall(aLua, 0, 1, 0);
+		const int aCallResult = lua_pcall(aLua, 0, 0, 0);
 		gCallingScript = nullptr;
 		if (aCallResult != LUA_OK)
 		{
-			SetLuaError("ui_layout", aLua);
+			SetLuaError("on_imgui", aLua);
 			theScript.mError = true;
-			return;
-		}
-		if (!lua_istable(aLua, -1))
-		{
-			lua_pop(aLua, 1);
-			ImGui::TextUnformatted("ui_layout() must return a table.");
-			theScript.mError = true;
-			return;
-		}
-
-		std::vector<ScriptUiEvent> aEvents;
-		const int aCount = static_cast<int>(lua_rawlen(aLua, -1));
-		for (int i = 1; i <= aCount; ++i)
-		{
-			lua_rawgeti(aLua, -1, i);
-			if (!lua_istable(aLua, -1))
-			{
-				lua_pop(aLua, 1);
-				continue;
-			}
-
-			auto ReadString = [&](const char* theKey)
-			{
-				std::string aValue;
-				lua_getfield(aLua, -1, theKey);
-				if (lua_isstring(aLua, -1))
-				{
-					size_t aLength = 0;
-					const char* aText = lua_tolstring(aLua, -1, &aLength);
-					aValue.assign(aText, aLength);
-				}
-				lua_pop(aLua, 1);
-				return aValue;
-			};
-
-			const std::string aType = ReadString("type");
-			ImGui::PushID(i);
-			if (aType == "text")
-			{
-				const std::string aText = ReadString("text");
-				ImGui::TextUnformatted(aText.c_str());
-			}
-			else if (aType == "separator")
-			{
-				ImGui::Separator();
-			}
-			else if (aType == "checkbox")
-			{
-				const std::string aId = ReadString("id");
-				std::string aLabel = ReadString("label");
-				if (aLabel.empty())
-					aLabel = aId;
-				bool aChecked = false;
-				lua_getfield(aLua, -1, "value");
-				aChecked = lua_toboolean(aLua, -1) != 0;
-				lua_pop(aLua, 1);
-				if (ImGui::Checkbox(aLabel.c_str(), &aChecked))
-					aEvents.push_back({ aId, true, aChecked });
-			}
-			else if (aType == "button")
-			{
-				const std::string aId = ReadString("id");
-				const std::string aLabel = ReadString("label");
-				if (ImGui::Button(aLabel.c_str()))
-					aEvents.push_back({ aId, false, false });
-			}
-			else if (aType == "input")
-			{
-				const std::string aId = ReadString("id");
-				std::string aLabel = ReadString("label");
-				if (aLabel.empty())
-					aLabel = aId;
-				std::string aValue = ReadString("value");
-				bool aPassword = false;
-				lua_getfield(aLua, -1, "password");
-				aPassword = lua_toboolean(aLua, -1) != 0;
-				lua_pop(aLua, 1);
-				char aBuffer[2048] = {};
-				const size_t aCopyLength = std::min(aValue.size(), sizeof(aBuffer) - 1);
-				std::memcpy(aBuffer, aValue.data(), aCopyLength);
-				const ImGuiInputTextFlags aFlags = aPassword ? ImGuiInputTextFlags_Password : 0;
-				if (ImGui::InputText(aLabel.c_str(), aBuffer, sizeof(aBuffer), aFlags))
-				{
-					ScriptUiEvent anEvent;
-					anEvent.mId = aId;
-					anEvent.mHasString = true;
-					anEvent.mString = aBuffer;
-					aEvents.push_back(std::move(anEvent));
-				}
-			}
-			else if (aType == "log")
-			{
-				const std::string aId = ReadString("id");
-				float aHeight = 0.0f;
-				lua_getfield(aLua, -1, "height");
-				if (lua_isnumber(aLua, -1))
-					aHeight = static_cast<float>(lua_tonumber(aLua, -1));
-				lua_pop(aLua, 1);
-				std::vector<std::string> aLines;
-				lua_getfield(aLua, -1, "lines");
-				if (lua_istable(aLua, -1))
-				{
-					const int aLineCount = static_cast<int>(lua_rawlen(aLua, -1));
-					aLines.reserve(static_cast<size_t>(aLineCount));
-					for (int aLineIndex = 1; aLineIndex <= aLineCount; ++aLineIndex)
-					{
-						lua_rawgeti(aLua, -1, aLineIndex);
-						if (lua_isstring(aLua, -1))
-						{
-							size_t aLength = 0;
-							const char* aText = lua_tolstring(aLua, -1, &aLength);
-							aLines.emplace_back(aText, aLength);
-						}
-						lua_pop(aLua, 1);
-					}
-				}
-				lua_pop(aLua, 1);
-				std::string aLogText;
-				for (auto aLine = aLines.rbegin(); aLine != aLines.rend(); ++aLine)
-				{
-					aLogText += *aLine;
-					aLogText += '\n';
-				}
-				if (aLogText.empty())
-					aLogText = "(no log yet)";
-				std::vector<char> aBuffer(aLogText.begin(), aLogText.end());
-				aBuffer.push_back('\0');
-				const std::string aLabel = "##" + aId;
-				const float aAvailableHeight = ImGui::GetContentRegionAvail().y;
-				const float aLogHeight = aHeight > 0.0f ? aHeight : std::max(60.0f, aAvailableHeight);
-				ImGui::InputTextMultiline(aLabel.c_str(), aBuffer.data(), aBuffer.size(),
-					ImVec2(ImGui::GetContentRegionAvail().x, aLogHeight), ImGuiInputTextFlags_ReadOnly);
-			}
-			else if (!aType.empty())
-			{
-				ImGui::Text("Unsupported control: %s", aType.c_str());
-			}
-			ImGui::PopID();
-			lua_pop(aLua, 1);
-		}
-		lua_pop(aLua, 1);
-
-		for (const ScriptUiEvent& anEvent : aEvents)
-		{
-			lua_getglobal(aLua, "on_ui_event");
-			if (!lua_isfunction(aLua, -1))
-			{
-				lua_pop(aLua, 1);
-				continue;
-			}
-			lua_pushlstring(aLua, anEvent.mId.data(), anEvent.mId.size());
-			int anArgCount = 1;
-			if (anEvent.mHasString)
-			{
-				lua_pushlstring(aLua, anEvent.mString.data(), anEvent.mString.size());
-				anArgCount = 2;
-			}
-			else if (anEvent.mHasBool)
-			{
-				lua_pushboolean(aLua, anEvent.mBool ? 1 : 0);
-				anArgCount = 2;
-			}
-			ArmInstructionBudget();
-			gCallingScript = &theScript;
-			const int anEventResult = lua_pcall(aLua, anArgCount, 0, 0);
-			gCallingScript = nullptr;
-			if (anEventResult != LUA_OK)
-			{
-				SetLuaError("on_ui_event", aLua);
-				theScript.mError = true;
-				break;
-			}
-			if (theScript.mReloadRequested)
-				gReloadCheckScheduled = true;
 		}
 	}
 

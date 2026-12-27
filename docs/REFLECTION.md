@@ -1,6 +1,6 @@
 # Lua 反射层与 Object Browser
 
-> 当前宿主 API 版本：`9`  
+> 当前宿主 API 版本：`10`
 > 生成数据：131 个类、1453 个公开字段、1772 个可调用公开方法（由 `tools/gen_lua_reflection.py` 生成，当前源码快照）
 
 这一层不是“给每个能力手写一个 `pvz.xxx` 包装”，而是把游戏对象本身交给 Lua：
@@ -102,11 +102,12 @@ function on_imgui()
 end
 ```
 
-- 只要 `on_imgui` 存在，Lua VM Manager 在绘制该脚本页时每帧调用它；此时不会调用旧的 `ui_layout()`。
+- 插件页签统一由 `on_imgui` 绘制：Lua VM Manager 在绘制该脚本页时每帧调用它；旧的 `ui_layout()` / `on_ui_event()` 机制已移除。
 - 宿主负责 `Lua VM Manager` 窗口与 `NewFrame`/`Render` 帧边界；脚本不要调用 `imgui.NewFrame`、`EndFrame`、`Render`（宿主已把对应绑定置为 `nil`）。
 - `imgui` 全局函数与 `ImGui*` 常量由现有 gomgen 绑定提供；`ImVec2` 按绑定的多参数形式传入，例如 `imgui.BeginChild("tree", 0, 0, ImGuiChildFlags_Borders)`。
 - 所有 `TreeNodeEx` 返回 true 时必须有配对 `TreePop()`；`BeginChild` 后必须 `EndChild()`。
-- 脚本错误会像旧界面回调一样使该脚本进入错误状态，并可在 Lua VM Manager 中重载。
+- 脚本错误会使该脚本进入错误状态，并可在 Lua VM Manager 中重载。
+- 宿主为 `imgui` 补充了 `InputText` 与 `InputTextMultiline`（返回新字符串与 `changed`）以支持文本输入；控件与日志框的完整说明见 [LUA.md](LUA.md#script-ui-on_imgui)。
 
 ## Object Browser 插件
 

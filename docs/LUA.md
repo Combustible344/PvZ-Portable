@@ -47,7 +47,7 @@ recreates the VM and reloads every script. The switch is persisted in
 
 Indices are zero-based, matching the game's slot and grid indices.
 
-- `pvz.api_version`: host API version (`9`). Scripts should check this before
+- `pvz.api_version`: host API version (`10`). Scripts should check this before
   relying on newer fields.
 - `pvz.app()`: `phase` (`chooser`, `dialog`, `playing`, `ended`, or `other`),
   `game_scene`, `game_mode`, `board_available`, `choosing_seeds`,
@@ -60,7 +60,7 @@ Indices are zero-based, matching the game's slot and grid indices.
 - `pvz.terrain()`: terrain type per row (`void`, `grass`, `dirt`, `pool`,
   `high`)
 - `pvz.list_scripts()`: discovered script folders with `name`, `folder`, `size`,
-  `active`, `has_tick`, `has_imgui`, `has_layout`, `error`
+  `active`, `has_tick`, `has_imgui`, `error`
 - `pvz.script_dir`: absolute directory of the running script
 - `pvz.seed_packet_count()`, `pvz.seed_packet(slot)`: `slot`, `seed_type`,
   `imitater_type`, `cost`, `refresh_counter`, `refresh_time`, `active`,
@@ -208,7 +208,7 @@ the generated text, releases the hold, and restores the vanilla text when the
 speech ends, the script is disabled, or the script is unloaded. There is no
 background prefetch or quote cache. See [WISDOM.md](WISDOM.md) for details.
 
-### Reflection and custom ImGui (API v9)
+### Reflection and ImGui UI (API v10)
 
 `pvz.reflect` exposes live, non-owning handles to C++ game objects, with
 generated metadata for public data fields and callable public methods:
@@ -235,12 +235,13 @@ game, related UI and value classes; `DataArray<T>`, `std::vector<T>` and
 [REFLECTION.md](REFLECTION.md) for the generation scope, supported signatures,
 limits and safety warnings.
 
-A script may define `on_imgui()` to draw its own tab with the vendored ImGui
-bindings. When present it replaces `ui_layout()` for that script. The host
-owns the frame/window; call `imgui.*` only inside the callback and balance
-`TreePop()` / `EndChild()`. The bundled `scripts/object_browser` plugin uses
-`pvz.reflect` and `on_imgui()` to show a lazy live-object and class-method
-browser.
+A script draws its tab by defining `on_imgui()` and calling the vendored ImGui
+bindings. The host owns the frame/window; call `imgui.*` only inside the
+callback and balance `TreePop()` / `EndChild()`. The bundled
+`scripts/object_browser` plugin uses `pvz.reflect` and `on_imgui()` to show a
+lazy live-object and class-method browser. See
+[Script UI (on_imgui)](#script-ui-on_imgui) for the input helpers and a full
+example.
 
 `use_seed` goes through `SeedPacket::MouseDown` and
 `Board::MouseDownWithPlant`: it respects sun, cooldowns, terrain, Lily Pad /
@@ -254,58 +255,72 @@ Standard Lua libraries are available. Keep expensive work out of `on_tick`;
 the host calls it at about 10 Hz and bulk per-object work belongs in C++ or in
 occasional decisions.
 
-## Script UI layout
+## Script UI (on_imgui)
 
 The host draws one **Lua VM Manager** window. The `main` tab is the management
 page and contains the `Unload all scripts` and `Reload all scripts` buttons.
 Every loaded script gets its own tab, named from `script.json`.
 
-If a script defines an `on_imgui()` global, the host calls it while that tab
-is visible instead of reading `ui_layout()`. This gives the script direct
-access to the `imgui` bindings for custom widgets such as lazy trees. The host
-already owns the ImGui frame and `Lua VM Manager` window; `NewFrame`,
-`EndFrame`, `Render`, `GetDrawData` and `DestroyContext` are removed from the
-script-visible `imgui` table.
-
-A script supplies its tab's control layout by defining `ui_layout()` and
-returning an array of control tables. The host reads this table while the
-tab is visible and creates the widgets itself:
+A script draws its tab by defining an `on_imgui()` global. The host calls it
+every frame while that tab is visible. This is the only script-UI entry point:
+the old table-based `ui_layout()` / `on_ui_event()` mechanism has been removed.
+A script without `on_imgui()` still loads and can run `on_tick` and event
+handlers; its tab only displays a notice that `on_imgui()` is missing.
 
 ```lua
-function ui_layout()
-    return {
-        { type = "text", text = "Hello from this script" },
-        { type = "separator" },
-        { type = "checkbox", id = "enabled", label = "Enabled", value = state.enabled },
-        { type = "button", id = "reset", label = "Reset" },
-    }
-end
+local state = { enabled = true, text = "" }
 
-function on_ui_event(id, value)
-    if id == "enabled" then
-        state.enabled = value
-    elseif id == "reset" then
-        state.enabled = true
+function on_imgui()
+    imgui.TextUnformatted("Hello from this script")
+    imgui.Separator()
+    local changed, enabled = imgui.Checkbox("Enabled##my_plugin_enabled", state.enabled)
+    if changed then
+        state.enabled = enabled
+    end
+    local newText, edited = imgui.InputText("Text##my_plugin_text", state.text)
+    if edited then
+        state.text = newText
     end
 end
 ```
 
-Supported control types are `text` (`text`), `separator`, `checkbox` (`id`,
-`label`, `value`), `button` (`id`, `label`) and `input` (`id`, `label`,
-`value`, optional `password = true`). A changed checkbox calls
-`on_ui_event(id, value)`; a pressed button calls `on_ui_event(id)`; an edited
-input calls `on_ui_event(id, text)`. The layout is rebuilt while its tab is
-visible, so return values that reflect current state.
-The `log` control (`id`, `lines`, optional `height`) renders a read-only
-multiline input box, so the text can be selected with the mouse and copied
-with Ctrl+A / Ctrl+C. Lines are displayed newest-first. Without a positive
-`height`, the box consumes the remaining height of the manager window.
+The host already owns the ImGui frame and `Lua VM Manager` window; `NewFrame`,
+`EndFrame`, `Render`, `GetDrawData` and `DestroyContext` are removed from the
+script-visible `imgui` table. Don't call `imgui.*` from `on_tick`, event
+callbacks, or HTTP/LLM completion handlers: those run outside the UI frame.
+
+The generated bindings do not cover functions that edit caller-owned string
+buffers, so the host adds two string-returning wrappers to the same `imgui`
+table:
+
+```lua
+local newText, changed = imgui.InputText(label, value [, flags])
+local newText, changed = imgui.InputTextMultiline(label, value, width, height [, flags])
+```
+
+- `label` is both the ImGui ID and the visible label; use `##` to hide the
+  visible part while keeping a stable ID (`"API key##autoplay_key"`).
+- The first return value is the edited text and the second is the usual ImGui
+  `changed` boolean. Store the returned text for the next frame.
+- `flags` accepts the exported `ImGuiInputTextFlags_*` constants, for example
+  `ImGuiInputTextFlags_Password` or `ImGuiInputTextFlags_ReadOnly`.
+- `width` and `height` are passed to `ImGui::InputTextMultiline`; use `0` for
+  its default sizing, or pass values from `imgui.GetContentRegionAvail()` to
+  make a log box fill the remaining tab area.
+- Buffers are capped at 1 MiB; longer values are truncated.
+
+Useful general bindings include `imgui.TextUnformatted`, `TextWrapped`,
+`Separator`, `Checkbox`, `Button`, `BeginChild` / `EndChild`, lazy tree helpers,
+and `SetClipboardText`. A read-only multiline input (as used for logs in the
+bundled plugins) can be selected and copied with the mouse or
+Ctrl+A / Ctrl+C. Checkboxes return `changed, newValue`; buttons return whether
+they were pressed.
 
 The manager is drawn with Dear ImGui 1.92.7-docking using the game's existing
 `Graphics::DrawTrianglesTex` path. Mouse/touch and wheel events are forwarded
 before the game's widget system; while the pointer is over the manager, game
-clicks behind it are blocked. Keyboard text input (plus basic editing keys)
-is forwarded while an `input` control has focus; gamepad input is not.
+clicks behind it are blocked. Keyboard text input and basic editing keys are
+forwarded while an ImGui text input is active; gamepad input is not.
 ImGui's default font only contains Latin glyphs;
 Chinese labels need a font added to the atlas. No `imgui.ini` or ImGui log file
 is written.

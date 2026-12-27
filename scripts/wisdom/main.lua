@@ -422,43 +422,57 @@ function on_unload()
     end
 end
 
-function ui_layout()
-    local items = {}
-    items[#items + 1] = { type = "text", text = "Tree of Wisdom - LLM oracle" }
-    if state.tree_mode then
-        items[#items + 1] = { type = "text", text = string.format(
-            "Tree size %d   speaking %s   request %s",
-            state.tree_size, state.tree_speaking and "yes" or "no",
-            state.pending and "pending" or "idle") }
-    else
-        items[#items + 1] = { type = "text", text = "Enter Tree of Wisdom mode to hear it." }
+local function log_text(aLines)
+    if #aLines == 0 then
+        return "(no log yet)"
     end
-    items[#items + 1] = { type = "separator" }
-    items[#items + 1] = { type = "text", text = "Cloud LLM (OpenAI-compatible)" }
-    items[#items + 1] = { type = "input", id = "llm_url", label = "Base URL", value = state.url }
-    items[#items + 1] = { type = "input", id = "llm_model", label = "Model", value = state.model }
-    items[#items + 1] = { type = "input", id = "llm_api_key", label = "API key", value = state.api_key, password = true }
-    items[#items + 1] = { type = "checkbox", id = "enabled", label = "Wisdom enabled", value = state.enabled }
-    items[#items + 1] = { type = "separator" }
-    items[#items + 1] = { type = "log", id = "wisdom_log", lines = state.logs }
-    return items
+    local aResult = {}
+    for i = #aLines, 1, -1 do
+        aResult[#aResult + 1] = tostring(aLines[i])
+    end
+    return table.concat(aResult, "\n")
 end
 
-function on_ui_event(id, value)
-    if id == "enabled" then
-        state.enabled = value == true
-        clear_live()
-        log("wisdom %s", state.enabled and "enabled" or "disabled")
-    elseif id == "llm_url" then
-        state.url = value
-        save_config()
-    elseif id == "llm_model" then
-        state.model = value
-        save_config()
-    elseif id == "llm_api_key" then
-        state.api_key = value
+function on_imgui()
+    imgui.TextUnformatted("Tree of Wisdom - LLM oracle")
+    if state.tree_mode then
+        imgui.TextUnformatted(string.format(
+            "Tree size %d   speaking %s   request %s",
+            state.tree_size, state.tree_speaking and "yes" or "no",
+            state.pending and "pending" or "idle"))
+    else
+        imgui.TextUnformatted("Enter Tree of Wisdom mode to hear it.")
+    end
+    imgui.Separator()
+    imgui.TextUnformatted("Cloud LLM (OpenAI-compatible)")
+    imgui.SetNextItemWidth(-1)
+    local aValue, aChanged = imgui.InputText("Base URL##wisdom_llm_url", state.url)
+    if aChanged then
+        state.url = aValue
         save_config()
     end
+    imgui.SetNextItemWidth(-1)
+    aValue, aChanged = imgui.InputText("Model##wisdom_llm_model", state.model)
+    if aChanged then
+        state.model = aValue
+        save_config()
+    end
+    imgui.SetNextItemWidth(-1)
+    aValue, aChanged = imgui.InputText("API key##wisdom_llm_api_key", state.api_key, ImGuiInputTextFlags_Password)
+    if aChanged then
+        state.api_key = aValue
+        save_config()
+    end
+    local aToggled, aEnabled = imgui.Checkbox("Wisdom enabled##wisdom_enabled", state.enabled)
+    if aToggled then
+        state.enabled = aEnabled == true
+        clear_live()
+        log("wisdom %s", state.enabled and "enabled" or "disabled")
+    end
+    imgui.Separator()
+    local aWidth, aHeight = imgui.GetContentRegionAvail()
+    imgui.InputTextMultiline("##wisdom_log", log_text(state.logs), aWidth,
+        math.max(aHeight, 60), ImGuiInputTextFlags_ReadOnly)
 end
 
 function on_tick()
