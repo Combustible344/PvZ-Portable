@@ -47,7 +47,7 @@ recreates the VM and reloads every script. The switch is persisted in
 
 Indices are zero-based, matching the game's slot and grid indices.
 
-- `pvz.api_version`: host API version (`8`). Scripts should check this before
+- `pvz.api_version`: host API version (`9`). Scripts should check this before
   relying on newer fields.
 - `pvz.app()`: `phase` (`chooser`, `dialog`, `playing`, `ended`, or `other`),
   `game_scene`, `game_mode`, `board_available`, `choosing_seeds`,
@@ -208,11 +208,46 @@ the generated text, releases the hold, and restores the vanilla text when the
 speech ends, the script is disabled, or the script is unloaded. There is no
 background prefetch or quote cache. See [WISDOM.md](WISDOM.md) for details.
 
+### Reflection and custom ImGui (API v9)
+
+`pvz.reflect` exposes live, non-owning handles to C++ game objects, with
+generated metadata for public data fields and callable public methods:
+
+```lua
+local app = pvz.reflect.app()
+local board = app.mBoard                 -- live Board handle
+pvz.log(board.mSunMoney)                 -- read a public field
+board.mSunMoney = 500                    -- write a writable public field
+local plants = board.mPlants             -- snapshot table of live Plant handles
+if plants[1] then
+    pvz.log(plants[1].mPlantCol, plants[1].mPlantHealth)
+end
+pvz.log(board:CountZombiesOnScreen())    -- call a public method with ':'
+```
+
+Entry points: `app()`, `board()`, `class_names()`, `class_info(name)`,
+`class_of(obj)`, `address(obj)`, `is_instance(obj, name)`, `cast(obj, name)`,
+`get(obj, field)`, `set(obj, field, value)`, and the unsafe `from_address`.
+Object handles support `obj.field`, `obj.field = value`, `obj:Method(args)`,
+`obj.__class` and `obj.__address`. The generated metadata currently covers
+game, related UI and value classes; `DataArray<T>`, `std::vector<T>` and
+`std::array<T, N>` fields appear as Lua arrays of live handles. See
+[REFLECTION.md](REFLECTION.md) for the generation scope, supported signatures,
+limits and safety warnings.
+
+A script may define `on_imgui()` to draw its own tab with the vendored ImGui
+bindings. When present it replaces `ui_layout()` for that script. The host
+owns the frame/window; call `imgui.*` only inside the callback and balance
+`TreePop()` / `EndChild()`. The bundled `scripts/object_browser` plugin uses
+`pvz.reflect` and `on_imgui()` to show a lazy live-object and class-method
+browser.
+
 `use_seed` goes through `SeedPacket::MouseDown` and
 `Board::MouseDownWithPlant`: it respects sun, cooldowns, terrain, Lily Pad /
 Flower Pot requirements and upgrade rules. It never spawns a plant directly.
-`pvz.plants()`, `pvz.zombies()` and snapshots are copies; Lua never gets a raw
-game pointer.
+`pvz.plants()`, `pvz.zombies()` and the legacy snapshot getters are copies.
+The separate `pvz.reflect` API does expose non-owning raw-object handles; see
+its safety notes below and in [REFLECTION.md](REFLECTION.md).
 
 The script may `require` additional `.lua` modules from its own script folder.
 Standard Lua libraries are available. Keep expensive work out of `on_tick`;
@@ -224,6 +259,13 @@ occasional decisions.
 The host draws one **Lua VM Manager** window. The `main` tab is the management
 page and contains the `Unload all scripts` and `Reload all scripts` buttons.
 Every loaded script gets its own tab, named from `script.json`.
+
+If a script defines an `on_imgui()` global, the host calls it while that tab
+is visible instead of reading `ui_layout()`. This gives the script direct
+access to the `imgui` bindings for custom widgets such as lazy trees. The host
+already owns the ImGui frame and `Lua VM Manager` window; `NewFrame`,
+`EndFrame`, `Render`, `GetDrawData` and `DestroyContext` are removed from the
+script-visible `imgui` table.
 
 A script supplies its tab's control layout by defining `ui_layout()` and
 returning an array of control tables. The host reads this table while the

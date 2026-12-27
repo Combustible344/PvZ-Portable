@@ -1,6 +1,7 @@
 #include "Plugin/PvzpLuaScriptHost.h"
 #include "Plugin/PvzpImGuiHost.h"
 #include "Plugin/PvzpLlmHttp.h"
+#include "Plugin/PvzpLuaReflection.h"
 
 #include "LawnApp.h"
 #include "Lawn/Board.h"
@@ -1278,7 +1279,7 @@ namespace
 		lua_pop(theLua, 1);
 
 		lua_newtable(theLua);
-		lua_pushinteger(theLua, 8);
+		lua_pushinteger(theLua, 9);
 		lua_setfield(theLua, -2, "api_version");
 		lua_pushstring(theLua, NormalizeLuaPath(gScriptDirectory).c_str());
 		lua_setfield(theLua, -2, "scripts_dir");
@@ -1329,6 +1330,7 @@ namespace
 			lua_setfield(theLua, -2, aFunction.mName);
 		}
 		lua_setglobal(theLua, "pvz");
+		PvzpLuaReflection::Install(theLua);
 
 		const struct { const char* mName; GameScenes mValue; } aSceneConstants[] = {
 			{ "SCENE_LOADING", GameScenes::SCENE_LOADING },
@@ -1619,6 +1621,21 @@ namespace
 		lua_State* aLua = theScript.mLua;
 		if (aLua == nullptr)
 			return;
+		lua_getglobal(aLua, "on_imgui");
+		if (lua_isfunction(aLua, -1))
+		{
+			ArmInstructionBudget();
+			gCallingScript = &theScript;
+			const int aCallResult = lua_pcall(aLua, 0, 0, 0);
+			gCallingScript = nullptr;
+			if (aCallResult != LUA_OK)
+			{
+				SetLuaError("on_imgui", aLua);
+				theScript.mError = true;
+			}
+			return;
+		}
+		lua_pop(aLua, 1);
 		lua_getglobal(aLua, "ui_layout");
 		if (!lua_isfunction(aLua, -1))
 		{
