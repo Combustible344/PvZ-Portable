@@ -1,6 +1,6 @@
 # Lua 反射层与 Object Browser
 
-> 当前宿主 API 版本：`10`  
+> 当前宿主 API 版本：`9`  
 > 生成数据：131 个类、1453 个公开字段、1772 个可调用公开方法（由 `tools/gen_lua_reflection.py` 生成，当前源码快照）
 
 这一层不是“给每个能力手写一个 `pvz.xxx` 包装”，而是把游戏对象本身交给 Lua：
@@ -104,9 +104,6 @@ end
 
 - 只要 `on_imgui` 存在，Lua VM Manager 在绘制该脚本页时每帧调用它；此时不会调用旧的 `ui_layout()`。
 - 宿主负责 `Lua VM Manager` 窗口与 `NewFrame`/`Render` 帧边界；脚本不要调用 `imgui.NewFrame`、`EndFrame`、`Render`（宿主已把对应绑定置为 `nil`）。
-- API v10 提供 `pvz.ui_input_text(label, value[, width])` 与
-  `pvz.ui_input_text_multiline(label, value[, width[, height]])`，在
-  `on_imgui` 帧内返回 `(new_value, changed)`，用于自定义输入框/控制台。
 - `imgui` 全局函数与 `ImGui*` 常量由现有 gomgen 绑定提供；`ImVec2` 按绑定的多参数形式传入，例如 `imgui.BeginChild("tree", 0, 0, ImGuiChildFlags_Borders)`。
 - 所有 `TreeNodeEx` 返回 true 时必须有配对 `TreePop()`；`BeginChild` 后必须 `EndChild()`。
 - 脚本错误会像旧界面回调一样使该脚本进入错误状态，并可在 Lua VM Manager 中重载。
@@ -125,9 +122,8 @@ end
 
 - **Live objects**：从 `LawnApp` 与 `Board` 入口展开。字段值只有在父节点已经打开时才读取；读到对象/数组值时再生成可展开节点。对象会显示类名与地址，重复指向当前路径的引用显示 `<cycle>`。
 - **Classes**：只列出类名；展开一个类时才调用 `class_info()` 并显示 Bases / Fields / Methods。Fields 显示类型、可写标记与声明类；Methods 显示所有可调用重载签名。
-- **Quick-use**：字段行带 `get` / `set`（可写时）按钮，方法行带 `call` 按钮。点击按钮会把对应类/实参占位路径写入底部 Lua 控制台；实时视图中的按钮使用从 `pvz.reflect.app()` / `pvz.reflect.board()` 开始的真实访问路径。控制台可编辑、复制并 `Run`；`app`、`board`、`obj`、`R` 是当前执行环境的快捷变量，`obj` 默认指向 `board`（没有棋盘时指向 `app`）。
 
-树本身只读：不自动调用 `pvz.reflect.set()` 或对象方法。只有你在控制台明确按 `Run` 时，输入的 Lua 才会执行并修改游戏状态；读取悬空对象仍可能崩溃，因此建议暂停游戏再检查动态对象。插件说明见 [scripts/object_browser/README.md](../scripts/object_browser/README.md)。
+插件自身只读：不调用 `pvz.reflect.set()`，也不调用对象方法；它只读取字段和元数据。但如上前提，读取悬空对象仍会崩溃，因此建议暂停游戏再检查动态对象。插件说明见 [scripts/object_browser/README.md](../scripts/object_browser/README.md)。
 
 ## 重新生成元数据
 

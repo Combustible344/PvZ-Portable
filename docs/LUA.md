@@ -47,7 +47,7 @@ recreates the VM and reloads every script. The switch is persisted in
 
 Indices are zero-based, matching the game's slot and grid indices.
 
-- `pvz.api_version`: host API version (`10`). Scripts should check this before
+- `pvz.api_version`: host API version (`9`). Scripts should check this before
   relying on newer fields.
 - `pvz.app()`: `phase` (`chooser`, `dialog`, `playing`, `ended`, or `other`),
   `game_scene`, `game_mode`, `board_available`, `choosing_seeds`,
@@ -241,24 +241,6 @@ owns the frame/window; call `imgui.*` only inside the callback and balance
 `TreePop()` / `EndChild()`. The bundled `scripts/object_browser` plugin uses
 `pvz.reflect` and `on_imgui()` to show a lazy live-object and class-method
 browser.
-
-### ImGui text input helpers (API v10)
-
-For `on_imgui()` tabs the host exposes two helpers that wrap Dear ImGui text
-editing while keeping the value in Lua:
-
-```lua
-local newText, changed = pvz.ui_input_text(label, value, width)
-local newText2, changed2 = pvz.ui_input_text_multiline(label, value, width, height)
-```
-
-`value` may be nil/empty. The functions draw the widget and return the updated
-string plus a boolean `changed`; the caller stores the returned string for the
-next frame. `label` is both ImGui's ID and (unless it starts with `##`) its
-visible label. `width <= 0` uses the default item width (multiline: available
-width); multiline `height <= 0` uses 80 px. Buffers are limited to 1 MiB. Call
-these only while an `on_imgui()` frame is being rendered; they must not be
-called from `on_tick`.
 
 `use_seed` goes through `SeedPacket::MouseDown` and
 `Board::MouseDownWithPlant`: it respects sun, cooldowns, terrain, Lily Pad /
